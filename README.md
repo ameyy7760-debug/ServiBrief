@@ -1,0 +1,66 @@
+# ServiBrief
+
+ServiBrief is a responsive service-operations SaaS for independent technicians and growing service businesses. It connects customers, quotations, jobs, service reports, invoices, payments, equipment, reminders, recurring plans, and team operations in one workspace.
+
+## Product name
+
+The product name is **ServiBrief**.
+
+## Project layout
+
+- `frontend/` - React, TypeScript, Vite, and Tailwind CSS web application
+- `backend/` - Java 21, Spring Boot, Spring Security, and JPA REST API
+- `docs/` - PRD-derived engineering guidance
+
+## Local development
+
+Requirements: Java 21, Maven 3.9+, Node.js 20+, and npm 10+.
+
+Start the API:
+
+```powershell
+cd backend
+mvn spring-boot:run
+```
+
+Start the web app in a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. The local demo account is:
+
+- Email: `admin@servibrief.com`
+- Password: `password`
+
+The development profile uses file-backed H2 at `./data/servibrief`. Microsoft SQL Server is used by setting `SPRING_PROFILES_ACTIVE=mssql` and the `SPRING_DATASOURCE_*` variables.
+
+## Google sign-in
+
+To enable **Continue with Google**, create a Google OAuth 2.0 Web client and register this local redirect URI:
+
+`http://localhost:8080/login/oauth2/code/google`
+
+Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SERVIBRIEF_BACKEND_URL` before starting the API. The configured frontend origin must match `SERVIBRIEF_FRONTEND_URL`. Email/password registration works without Google configuration.
+
+## Checks
+
+```powershell
+cd backend
+mvn test
+
+cd ../frontend
+npm run build
+```
+
+## Product and engineering docs
+
+- [Product requirements](ServiBrief_PRD_with_Max_Plan.md)
+- [Architecture](Docs/ARCHITECTURE.md)
+- [Database](Docs/DATABASE.md)
+- [Design system](Docs/DESIGN_SYSTEM.md)
+- [Security](Docs/SECURITY.md)
+- [Testing](Docs/TESTING.md)
