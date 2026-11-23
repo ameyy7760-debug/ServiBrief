@@ -83,16 +83,22 @@ public final class TenantEntities {
     @Entity @Table(name = "customers")
     public static class Customer extends BaseEntity {
         @NotBlank private String name;
+        private String companyName;
         @Email private String email;
         private String phone;
         private String address;
+        private String billingAddress;
+        private String serviceAddress;
         private String status = "ACTIVE";
         private String notes;
         private String assignedTo;
         public String getName() { return name; } public void setName(String v) { name = v; }
+        public String getCompanyName() { return companyName; } public void setCompanyName(String v) { companyName = v; }
         public String getEmail() { return email; } public void setEmail(String v) { email = v; }
         public String getPhone() { return phone; } public void setPhone(String v) { phone = v; }
         public String getAddress() { return address; } public void setAddress(String v) { address = v; }
+        public String getBillingAddress() { return billingAddress; } public void setBillingAddress(String v) { billingAddress = v; }
+        public String getServiceAddress() { return serviceAddress; } public void setServiceAddress(String v) { serviceAddress = v; }
         public String getStatus() { return status; } public void setStatus(String v) { status = v; }
         public String getNotes() { return notes; } public void setNotes(String v) { notes = v; }
         public String getAssignedTo() { return assignedTo; } public void setAssignedTo(String v) { assignedTo = v; }
@@ -130,13 +136,19 @@ public final class TenantEntities {
         @NotNull private Long customerId;
         @NotBlank private String title;
         @Column(length = 5000) private String description;
-        @NotNull @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal subtotal = BigDecimal.ZERO;
+        @NotNull @DecimalMin("0.01") @Column(precision = 19, scale = 2) private BigDecimal subtotal = BigDecimal.ZERO;
         @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal tax = BigDecimal.ZERO;
-        @NotNull @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal total = BigDecimal.ZERO;
+        @NotNull @DecimalMin("0.01") @Column(precision = 19, scale = 2) private BigDecimal total = BigDecimal.ZERO;
         private String currency = "INR";
         private String status = "DRAFT";
+        private LocalDate issueDate;
         private LocalDate validUntil;
         private String convertedInvoiceNumber;
+        private Long convertedInvoiceId;
+        @ElementCollection(fetch = FetchType.EAGER)
+        @CollectionTable(name = "quotation_items", joinColumns = @JoinColumn(name = "quotation_id"))
+        private List<QuotationLineItem> lineItems = new ArrayList<>();
+        @Transient private String customerName;
         public String getNumber() { return number; } public void setNumber(String v) { number = v; }
         public Long getCustomerId() { return customerId; } public void setCustomerId(Long v) { customerId = v; }
         public String getTitle() { return title; } public void setTitle(String v) { title = v; }
@@ -146,8 +158,26 @@ public final class TenantEntities {
         public BigDecimal getTotal() { return total; } public void setTotal(BigDecimal v) { total = v; }
         public String getCurrency() { return currency; } public void setCurrency(String v) { currency = v; }
         public String getStatus() { return status; } public void setStatus(String v) { status = v; }
+        public LocalDate getIssueDate() { return issueDate; } public void setIssueDate(LocalDate v) { issueDate = v; }
         public LocalDate getValidUntil() { return validUntil; } public void setValidUntil(LocalDate v) { validUntil = v; }
         public String getConvertedInvoiceNumber() { return convertedInvoiceNumber; } public void setConvertedInvoiceNumber(String v) { convertedInvoiceNumber = v; }
+        public Long getConvertedInvoiceId() { return convertedInvoiceId; } public void setConvertedInvoiceId(Long v) { convertedInvoiceId = v; }
+        public List<QuotationLineItem> getLineItems() { return lineItems; }
+        public void setLineItems(List<QuotationLineItem> v) { lineItems = v == null ? new ArrayList<>() : new ArrayList<>(v); }
+        public String getCustomerName() { return customerName; }
+        public void setCustomerName(String v) { customerName = v; }
+    }
+
+    @Embeddable
+    public static class QuotationLineItem {
+        private String name;
+        private String description;
+        @Positive @Column(precision = 19, scale = 3) private BigDecimal quantity = BigDecimal.ONE;
+        @DecimalMin("0.01") @Column(precision = 19, scale = 2) private BigDecimal unitPrice = BigDecimal.ZERO;
+        public String getName() { return name; } public void setName(String v) { name = v; }
+        public String getDescription() { return description; } public void setDescription(String v) { description = v; }
+        public BigDecimal getQuantity() { return quantity; } public void setQuantity(BigDecimal v) { quantity = v; }
+        public BigDecimal getUnitPrice() { return unitPrice; } public void setUnitPrice(BigDecimal v) { unitPrice = v; }
     }
 
     @Entity @Table(name = "jobs", uniqueConstraints = @UniqueConstraint(columnNames = {"business_id", "number"}))
@@ -199,13 +229,17 @@ public final class TenantEntities {
         private Long quotationId;
         private Long jobId;
         @Column(length = 3000) private String description;
-        @NotNull @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal subtotal = BigDecimal.ZERO;
+        @NotNull @DecimalMin("0.01") @Column(precision = 19, scale = 2) private BigDecimal subtotal = BigDecimal.ZERO;
         @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal tax = BigDecimal.ZERO;
-        @NotNull @DecimalMin("0") @Column(precision = 19, scale = 2) private BigDecimal total = BigDecimal.ZERO;
+        @NotNull @DecimalMin("0.01") @Column(precision = 19, scale = 2) private BigDecimal total = BigDecimal.ZERO;
         @Column(precision = 19, scale = 2) private BigDecimal balance = BigDecimal.ZERO;
         private String currency = "INR";
         private String status = "DUE";
+        private LocalDate issueDate;
         private LocalDate dueDate;
+        @ElementCollection(fetch = FetchType.EAGER)
+        @CollectionTable(name = "invoice_items", joinColumns = @JoinColumn(name = "invoice_id"))
+        private List<QuotationLineItem> lineItems = new ArrayList<>();
         public String getNumber() { return number; } public void setNumber(String v) { number = v; }
         public Long getCustomerId() { return customerId; } public void setCustomerId(Long v) { customerId = v; }
         public Long getQuotationId() { return quotationId; } public void setQuotationId(Long v) { quotationId = v; }
@@ -217,7 +251,10 @@ public final class TenantEntities {
         public BigDecimal getBalance() { return balance; } public void setBalance(BigDecimal v) { balance = v; }
         public String getCurrency() { return currency; } public void setCurrency(String v) { currency = v; }
         public String getStatus() { return status; } public void setStatus(String v) { status = v; }
+        public LocalDate getIssueDate() { return issueDate; } public void setIssueDate(LocalDate v) { issueDate = v; }
         public LocalDate getDueDate() { return dueDate; } public void setDueDate(LocalDate v) { dueDate = v; }
+        public List<QuotationLineItem> getLineItems() { return lineItems; }
+        public void setLineItems(List<QuotationLineItem> v) { lineItems = v == null ? new ArrayList<>() : new ArrayList<>(v); }
     }
 
     @Entity @Table(name = "payments")
@@ -370,6 +407,8 @@ public final class TenantEntities {
         private String currency = "USD";
         private String quotationPrefix = "QT-";
         private String invoicePrefix = "INV-";
+        private Long nextQuotationNumber = 1L;
+        private Long nextInvoiceNumber = 1L;
         private Integer validityDays = 30;
         @Column(length = 3000) private String paymentInstructions;
         private boolean emailNotifications = true;
@@ -384,6 +423,10 @@ public final class TenantEntities {
         public String getCurrency() { return currency; } public void setCurrency(String v) { currency = v; }
         public String getQuotationPrefix() { return quotationPrefix; } public void setQuotationPrefix(String v) { quotationPrefix = v; }
         public String getInvoicePrefix() { return invoicePrefix; } public void setInvoicePrefix(String v) { invoicePrefix = v; }
+        public long getNextQuotationNumber() { return nextQuotationNumber == null ? 1 : nextQuotationNumber; }
+        public void setNextQuotationNumber(long v) { nextQuotationNumber = v; }
+        public long getNextInvoiceNumber() { return nextInvoiceNumber == null ? 1 : nextInvoiceNumber; }
+        public void setNextInvoiceNumber(long v) { nextInvoiceNumber = v; }
         public Integer getValidityDays() { return validityDays; } public void setValidityDays(Integer v) { validityDays = v; }
         public String getPaymentInstructions() { return paymentInstructions; } public void setPaymentInstructions(String v) { paymentInstructions = v; }
         public boolean isEmailNotifications() { return emailNotifications; } public void setEmailNotifications(boolean v) { emailNotifications = v; }

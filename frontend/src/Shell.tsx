@@ -1,16 +1,18 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Bell, BriefcaseBusiness, Building2, ChevronDown, CircleHelp, CreditCard, FileBarChart, FileCheck2, FileText, Gauge, LogOut, Menu, PackageCheck, Palette, Plus, Repeat2, Search, Settings, Sparkles, Users, UserRoundCog, Workflow, X, type LucideIcon } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
 import { Button, IconButton } from './ui'
+import { api } from './api'
+import { canAccessPlanFeature, normalizePlan, type PlanName } from './plans'
 
-type NavItem = { label: string; path: string; icon: LucideIcon }
+type NavItem = { label: string; path: string; icon: LucideIcon; feature?: string }
 const primary: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: Gauge },
   { label: 'Quotations', path: '/quotations', icon: FileText },
   { label: 'Invoices', path: '/invoices', icon: FileCheck2 },
-  { label: 'Services & Jobs', path: '/jobs', icon: BriefcaseBusiness },
-  { label: 'Recurring Services', path: '/recurring', icon: Repeat2 },
+  { label: 'Service Catalogue', path: '/catalogue', icon: BriefcaseBusiness },
+  { label: 'Recurring Services', path: '/recurring', icon: Repeat2, feature: 'recurring' },
   { label: 'Customers', path: '/customers', icon: Users },
   { label: 'Re-service Reminders', path: '/reminders', icon: Bell },
   { label: 'Reports & Analytics', path: '/reports', icon: FileBarChart },
@@ -18,10 +20,10 @@ const primary: NavItem[] = [
   { label: 'Settings', path: '/settings', icon: Settings },
 ]
 const team: NavItem[] = [
-  { label: 'Employees', path: '/employees', icon: UserRoundCog },
-  { label: 'Team Management', path: '/team', icon: Workflow },
-  { label: 'Employee Activity', path: '/activity', icon: PackageCheck },
-  { label: 'Company Reports', path: '/company-reports', icon: Building2 },
+  { label: 'Employees', path: '/employees', icon: UserRoundCog, feature: 'employees' },
+  { label: 'Team Management', path: '/team', icon: Workflow, feature: 'team' },
+  { label: 'Employee Activity', path: '/activity', icon: PackageCheck, feature: 'activity' },
+  { label: 'Company Reports', path: '/company-reports', icon: Building2, feature: 'company-reports' },
 ]
 
 function Logo() {
@@ -34,14 +36,21 @@ export function Shell() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
-  const allItems = [...primary, ...team]
+  const [plan, setPlan] = useState<PlanName>('FREE')
+  useEffect(() => {
+    api<{ plan?: string }>('/subscription').then((value) => setPlan(normalizePlan(value.plan))).catch(() => setPlan('FREE'))
+  }, [])
+  const visiblePrimary = primary.filter((item) => !item.feature || canAccessPlanFeature(plan, item.feature))
+  const visibleTeam = team.filter((item) => !item.feature || canAccessPlanFeature(plan, item.feature))
+  const allItems = [...visiblePrimary, ...visibleTeam]
   const current = allItems.find((item) => item.path === location.pathname || (item.path !== '/' && location.pathname.startsWith(item.path)))?.label || 'Workspace'
+  const nextPlan = plan === 'FREE' ? 'Starter' : plan === 'STARTER' ? 'Pro' : 'Max'
 
   const navGroup = (items: NavItem[], groupLabel?: string) => <div>{groupLabel && <p className="mb-2 mt-6 px-3 text-[10px] font-bold uppercase tracking-[.16em] text-slate-400">{groupLabel}</p>}<nav className="space-y-1">{items.map(({ label, path, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} onClick={() => setMobileOpen(false)} className={({ isActive }) => `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-slate-50 hover:text-ink'}`}><Icon className="h-[18px] w-[18px] shrink-0" /><span>{label}</span></NavLink>)}</nav></div>
   const sidebar = <aside className="flex h-full w-[264px] flex-col border-r border-line bg-white">
     <div className="flex h-20 items-center justify-between border-b border-line px-5"><Link to="/"><Logo /></Link><IconButton className="lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close menu"><X className="h-5 w-5" /></IconButton></div>
-    <div className="nav-scroll flex-1 overflow-y-auto px-3 py-5">{navGroup(primary)}{navGroup(team, 'Organization')}</div>
-    <div className="border-t border-line p-4"><Link to="/subscription" className="block rounded-2xl bg-gradient-to-br from-brand-900 to-brand-600 p-4 text-white"><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-sky-200" /><span className="text-xs font-bold uppercase tracking-wider">Your workspace</span></div><p className="mt-2 text-sm font-semibold">Unlock more with Pro</p><p className="mt-1 text-xs text-white/65">See plans & usage</p></Link></div>
+    <div className="nav-scroll flex-1 overflow-y-auto px-3 py-5">{navGroup(visiblePrimary)}{visibleTeam.length > 0 && navGroup(visibleTeam, 'Organization')}</div>
+    <div className="border-t border-line p-4">{plan === 'MAX' ? <div className="rounded-2xl bg-gradient-to-br from-brand-900 to-brand-600 p-4 text-white"><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-sky-200" /><span className="text-xs font-bold uppercase tracking-wider">Max plan</span></div><p className="mt-2 text-sm font-semibold">Your company is on Max</p><p className="mt-1 text-xs text-white/65">All Max features included</p></div> : <Link to="/subscription" className="block rounded-2xl bg-gradient-to-br from-brand-900 to-brand-600 p-4 text-white transition hover:shadow-lg"><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-sky-200" /><span className="text-xs font-bold uppercase tracking-wider">Current plan: {plan}</span></div><p className="mt-2 text-sm font-semibold">Upgrade to {nextPlan}</p><p className="mt-1 text-xs text-white/65">View plans & upgrade options</p></Link>}</div>
   </aside>
 
   return <div className="min-h-screen bg-canvas">

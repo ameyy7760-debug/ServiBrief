@@ -3,5 +3,6 @@ frontend/dist/
 backend/target/
 backend/data/
 .env
+.env.*
 *.log
 .DS_Store

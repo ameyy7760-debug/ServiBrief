@@ -2,6 +2,8 @@ package com.servibrief;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.stereotype.Repository;
 
@@ -34,6 +36,9 @@ interface TenantRepository<T extends TenantEntities.BaseEntity> extends JpaRepos
 @Repository interface TeamMemberRepository extends TenantRepository<TeamMember> {}
 @Repository interface SubscriptionPlanRepository extends TenantRepository<SubscriptionPlan> {}
 @Repository interface SubscriptionRepository extends TenantRepository<Subscription> {}
-@Repository interface BusinessSettingsRepository extends TenantRepository<BusinessSettings> {}
+@Repository interface BusinessSettingsRepository extends TenantRepository<BusinessSettings> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<BusinessSettings> findForNumberingUpdateByBusinessId(Long businessId);
+}
 @Repository interface BrandingTemplateRepository extends TenantRepository<BrandingTemplate> {}
 @Repository interface ActivityEventRepository extends TenantRepository<ActivityEvent> {}

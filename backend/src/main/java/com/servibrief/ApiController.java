@@ -21,13 +21,16 @@ public class ApiController {
     private final ResourceService service;
     private final CurrentTenant tenant;
     private final AuthService authService;
+    private final Entitlements entitlements;
     private final ObjectProvider<ClientRegistrationRepository> googleRegistrations;
     private final String backendUrl;
     public ApiController(ResourceService service, CurrentTenant tenant, AuthService authService,
                          ObjectProvider<ClientRegistrationRepository> googleRegistrations,
+                         Entitlements entitlements,
                          @Value("${servibrief.backend-url:http://localhost:8080}") String backendUrl) {
         this.service = service; this.tenant = tenant; this.authService = authService;
         this.googleRegistrations = googleRegistrations; this.backendUrl = backendUrl;
+        this.entitlements = entitlements;
     }
 
     @PostMapping("/auth/login")
@@ -70,10 +73,10 @@ public class ApiController {
     @PutMapping({"/service-templates/{id}","/service-catalog/templates/{id}","/catalogue/{id}"}) public Object updateTemplate(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(ServiceTemplate.class,id,b); }
     @DeleteMapping({"/service-templates/{id}","/service-catalog/templates/{id}","/catalogue/{id}"}) @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteTemplate(@PathVariable Long id) { service.delete(ServiceTemplate.class,id); }
 
-    @GetMapping("/quotations") public List<?> quotations() { return service.list(Quotation.class); }
-    @GetMapping("/quotations/{id}") public Object quotation(@PathVariable Long id) { return service.get(Quotation.class,id); }
-    @PostMapping("/quotations") @ResponseStatus(HttpStatus.CREATED) public Object createQuotation(@RequestBody Map<String,Object> b) { return service.create(Quotation.class,b); }
-    @PutMapping("/quotations/{id}") public Object updateQuotation(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(Quotation.class,id,b); }
+    @GetMapping("/quotations") public List<?> quotations() { return service.listQuotations(); }
+    @GetMapping("/quotations/{id}") public Object quotation(@PathVariable Long id) { return service.getQuotation(id); }
+    @PostMapping("/quotations") @ResponseStatus(HttpStatus.CREATED) public Object createQuotation(@RequestBody Map<String,Object> b) { return service.createQuotation(b); }
+    @PutMapping("/quotations/{id}") public Object updateQuotation(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.updateQuotation(id,b); }
     @DeleteMapping("/quotations/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteQuotation(@PathVariable Long id) { service.delete(Quotation.class,id); }
     @PostMapping("/quotations/{id}/convert") public Invoice convert(@PathVariable Long id) { return service.convertQuotation(id); }
 
@@ -89,7 +92,7 @@ public class ApiController {
     @PutMapping("/service-reports/{id}") public Object updateReport(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(ServiceReport.class,id,b); }
     @DeleteMapping("/service-reports/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteReport(@PathVariable Long id) { service.delete(ServiceReport.class,id); }
 
-    @GetMapping("/invoices") public List<?> invoices() { return service.list(Invoice.class); }
+    @GetMapping("/invoices") public List<?> invoices() { return service.listInvoices(); }
     @GetMapping("/invoices/{id}") public Object invoice(@PathVariable Long id) { return service.get(Invoice.class,id); }
     @PostMapping("/invoices") @ResponseStatus(HttpStatus.CREATED) public Object createInvoice(@RequestBody Map<String,Object> b) { return service.create(Invoice.class,b); }
     @PutMapping("/invoices/{id}") public Object updateInvoice(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(Invoice.class,id,b); }
@@ -150,8 +153,9 @@ public class ApiController {
     @PutMapping("/branding/{id}") public Object updateBranding(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(BrandingTemplate.class,id,b); }
     @DeleteMapping("/branding/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteBranding(@PathVariable Long id) { service.delete(BrandingTemplate.class,id); }
 
-    @GetMapping("/activity") public List<?> activity() { return service.list(ActivityEvent.class); }
-    @GetMapping({"/reports","/reports/company"}) public Map<String,Object> reportAnalytics() { return service.reports(); }
+    @GetMapping("/activity") public List<?> activity() { entitlements.require("EMPLOYEE_ACTIVITY"); return service.list(ActivityEvent.class); }
+    @GetMapping("/reports") public Map<String,Object> reportAnalytics() { return service.reports(); }
+    @GetMapping("/reports/company") public Map<String,Object> companyReports() { entitlements.require("COMPANY_REPORTS"); return service.reports(); }
 
     private Map<String,Object> principalResponse(AppUser user) {
         return Map.of("id",user.getId(),"fullName",user.getFullName(),"email",user.getEmail(),

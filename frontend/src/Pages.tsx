@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronRight, CircleDollarSign, ShieldCheck, TrendingUp, Users, Zap } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, type ApiError } from './api'
+import { api, post, type ApiError } from './api'
 import DataListPage, { ExportButton } from './DataListPage'
-import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeading, SelectField, Skeleton, TextArea, date, entityName, money } from './ui'
+import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Modal, PageHeading, SelectField, Skeleton, TextArea, Toast, date, entityName, money } from './ui'
 import type { Entity } from './types'
 import { update } from './api'
+import { planCards, visibilityRows } from './plans'
 
 const customerFields = [
   { name: 'name', label: 'Customer name', required: true },
@@ -23,7 +24,7 @@ export function CustomersPage() {
 }
 
 const documentColumns = [
-  { key: 'number', label: 'Reference', render: (item: Entity) => <div><p className="font-semibold text-brand-700">{item.number || item.reference || `#${item.id}`}</p><p className="mt-0.5 text-xs text-muted">{entityName(item)}</p></div> },
+  { key: 'number', label: 'Reference', render: (item: Entity) => <button onClick={() => window.dispatchEvent(new CustomEvent('servibrief-document-open', { detail: item }))} className="text-left"><p className="font-semibold text-brand-700">{item.number || item.reference || `#${item.id}`}</p><p className="mt-0.5 text-xs text-muted">{entityName(item)}</p></button> },
   { key: 'customerName', label: 'Customer', render: (item: Entity) => String(item.customerName || item.customer?.name || item.customer || '—') },
   { key: 'status', label: 'Status' },
   { key: 'date', label: 'Date' },
@@ -31,18 +32,82 @@ const documentColumns = [
 ]
 export function DocumentsPage({ type }: { type: 'quotations' | 'invoices' }) {
   const navigate = useNavigate()
+  const [paymentInvoice, setPaymentInvoice] = useState<Entity | null>(null)
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER')
+  const [paymentReference, setPaymentReference] = useState('')
+  const [savingPayment, setSavingPayment] = useState(false)
+  const [paymentError, setPaymentError] = useState('')
+  const [paymentToast, setPaymentToast] = useState('')
+  const [reload, setReload] = useState(0)
+  useEffect(() => {
+    const openDocument = (event: Event) => {
+      const item = (event as CustomEvent<Entity>).detail
+      if (item?.id) navigate(`/${type}/${item.id}`)
+    }
+    window.addEventListener('servibrief-document-open', openDocument)
+    return () => window.removeEventListener('servibrief-document-open', openDocument)
+  }, [navigate, type])
   const quotation = type === 'quotations'
-  return <DataListPage config={{ resource: type, newPath: `/${type}/new`, singular: quotation ? 'Quotation' : 'Invoice', title: quotation ? 'Quotations' : 'Invoices', subtitle: quotation ? 'Create clear proposals, track approval, and turn accepted work into jobs.' : 'Issue professional invoices and stay on top of every payment.', columns: documentColumns, fields: [{ name: 'customerName', label: 'Customer name', required: true }, { name: 'number', label: 'Reference' }, { name: 'date', label: quotation ? 'Quotation date' : 'Invoice date', type: 'date', required: true }, { name: 'dueDate', label: quotation ? 'Valid until' : 'Due date', type: 'date' }, { name: 'total', label: 'Total', type: 'number', required: true }, { name: 'status', label: 'Status', type: 'select', options: quotation ? ['Draft', 'Sent', 'Viewed', 'Approved', 'Rejected', 'Converted'] : ['Draft', 'Pending', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'] }, { name: 'notes', label: 'Notes & terms', type: 'textarea' }], statuses: quotation ? ['Draft', 'Sent', 'Approved', 'Rejected', 'Converted'] : ['Draft', 'Pending', 'Partially Paid', 'Paid', 'Overdue'], onRow: (item) => navigate(`/${type}/${item.id}`), actions: <ExportButton /> }} />
+  const openPayment = (invoice: Entity) => {
+    setPaymentInvoice(invoice)
+    setPaymentAmount(String(invoice.balance ?? invoice.total ?? 0))
+    setPaymentReference('')
+    setPaymentError('')
+  }
+  const savePayment = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!paymentInvoice?.id) return
+    const amount = Number(paymentAmount)
+    if (amount <= 0 || amount > Number(paymentInvoice.balance || paymentInvoice.total || 0)) {
+      setPaymentError(`Enter an amount greater than zero and no more than the remaining ${money(Number(paymentInvoice.balance || paymentInvoice.total || 0), String(paymentInvoice.currency || 'USD'))}.`)
+      return
+    }
+    setSavingPayment(true); setPaymentError('')
+    try {
+      await post('/payments', {
+        invoiceId: paymentInvoice.id,
+        amount,
+        method: paymentMethod,
+        reference: paymentReference,
+        paidOn: new Date().toISOString().slice(0, 10),
+      })
+      setPaymentInvoice(null)
+      setPaymentToast(amount === Number(paymentInvoice.balance || paymentInvoice.total) ? 'Invoice marked paid' : 'Partial payment recorded')
+      setReload((value) => value + 1)
+    } catch (e) {
+      setPaymentError((e as Error).message)
+    } finally {
+      setSavingPayment(false)
+    }
+  }
+  const columns = quotation ? documentColumns : [
+    ...documentColumns.slice(0, 4),
+    { key: 'total', label: 'Invoice total', render: (item: Entity) => <span className="font-semibold tabular-nums">{money(Number(item.total || 0), String(item.currency || 'USD'))}</span> },
+    { key: 'paid', label: 'Paid', render: (item: Entity) => money(Number(item.total || 0) - Number(item.balance ?? item.total ?? 0), String(item.currency || 'USD')) },
+    { key: 'balance', label: 'Remaining', render: (item: Entity) => <span className="font-semibold text-amber-700">{money(Number(item.balance ?? item.total ?? 0), String(item.currency || 'USD'))}</span> },
+    { key: 'paymentAction', label: 'Payment', render: (item: Entity) => Number(item.balance ?? item.total ?? 0) > 0 ? <Button variant="secondary" className="min-h-8 px-3 text-xs" onClick={() => openPayment(item)}>Record payment</Button> : <Badge status="paid">Paid</Badge> },
+  ]
+  return <>
+    <DataListPage key={reload} config={{ resource: type, newPath: `/${type}/new`, singular: quotation ? 'Quotation' : 'Invoice', title: quotation ? 'Quotations' : 'Invoices', subtitle: quotation ? 'Create clear proposals, track approval, and turn accepted work into jobs.' : 'Issue professional invoices and stay on top of every payment.', columns, fields: [{ name: 'customerName', label: 'Customer name', required: true }, { name: 'date', label: quotation ? 'Quotation date' : 'Invoice date', type: 'date', required: true }, { name: 'dueDate', label: quotation ? 'Valid until' : 'Due date', type: 'date' }, { name: 'total', label: 'Total', type: 'number', required: true }, { name: 'status', label: 'Status', type: 'select', options: quotation ? ['Draft', 'Sent', 'Viewed', 'Approved', 'Rejected', 'Converted'] : ['Draft', 'Pending', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'] }, { name: 'notes', label: 'Notes & terms', type: 'textarea' }], statuses: quotation ? ['Draft', 'Sent', 'Approved', 'Rejected', 'Converted'] : ['Draft', 'Pending', 'DUE', 'Partially Paid', 'Paid', 'Overdue'], onRow: (item) => navigate(`/${type}/${item.id}`), actions: <ExportButton /> }} />
+    {paymentInvoice && <Modal title={`Record payment · ${paymentInvoice.number}`} subtitle={`Remaining balance ${money(Number(paymentInvoice.balance ?? paymentInvoice.total ?? 0), String(paymentInvoice.currency || 'USD'))}`} onClose={() => setPaymentInvoice(null)}>
+      <form onSubmit={savePayment}>
+        <div className="grid gap-4 p-6 sm:grid-cols-2">
+          <Field label={`Payment amount (${paymentInvoice.currency || 'USD'})`} type="number" min="0.01" step="0.01" max={String(paymentInvoice.balance ?? paymentInvoice.total ?? 0)} value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} required />
+          <SelectField label="Payment method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}><option value="BANK_TRANSFER">Bank transfer</option><option value="UPI">UPI</option><option value="CASH">Cash</option><option value="CARD">Card</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option></SelectField>
+          <div className="sm:col-span-2"><Field label="Transaction reference" value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="Optional receipt or transaction number" /></div>
+          {paymentError && <div className="sm:col-span-2 rounded-xl bg-red-50 p-3 text-sm text-red-700">{paymentError}</div>}
+        </div>
+        <footer className="flex justify-between gap-2 border-t border-line px-6 py-4"><Button type="button" variant="secondary" onClick={() => setPaymentAmount(String(paymentInvoice.balance ?? paymentInvoice.total ?? 0))}>Mark fully paid</Button><div className="flex gap-2"><Button type="button" variant="secondary" onClick={() => setPaymentInvoice(null)}>Cancel</Button><Button type="submit" loading={savingPayment}>Record payment</Button></div></footer>
+      </form>
+    </Modal>}
+    {paymentToast && <Toast message={paymentToast} onClose={() => setPaymentToast('')} />}
+  </>
 }
 
 const catalogueFields = [{ name: 'name', label: 'Service name', required: true }, { name: 'category', label: 'Category', required: true }, { name: 'industry', label: 'Industry' }, { name: 'price', label: 'Default price', type: 'number' as const }, { name: 'unit', label: 'Unit of measure', placeholder: 'visit, hour, item...' }, { name: 'estimatedDuration', label: 'Estimated duration' }, { name: 'nextServiceInterval', label: 'Recommended interval' }, { name: 'description', label: 'Description', type: 'textarea' as const }]
-export function JobsPage() {
-  const navigate = useNavigate()
-  return <DataListPage config={{ resource: 'jobs', newPath: '/jobs/new', singular: 'Job', title: 'Services & Jobs', subtitle: 'Plan, assign, and complete field work with a reliable record of every detail.', columns: [{ key: 'title', label: 'Job', render: (item) => <div><button onClick={() => navigate(`/jobs/${item.id}`)} className="font-semibold text-brand-700 hover:underline">{entityName(item)}</button><p className="mt-0.5 text-xs text-muted">{String(item.customerName || item.customer?.name || 'No customer linked')}</p></div> }, { key: 'date', label: 'Scheduled' }, { key: 'technician', label: 'Assigned to' }, { key: 'status', label: 'Status' }, { key: 'amount', label: 'Value' }], fields: [{ name: 'title', label: 'Job title', required: true }, { name: 'customerName', label: 'Customer', required: true }, { name: 'scheduledDate', label: 'Scheduled date', type: 'date' }, { name: 'technician', label: 'Assigned employee' }, { name: 'status', label: 'Status', type: 'select', options: ['Draft', 'Scheduled', 'Assigned', 'In Progress', 'Completed', 'Cancelled', 'On Hold'] }, { name: 'amount', label: 'Estimated value', type: 'number' }, { name: 'description', label: 'Work description', type: 'textarea' }], statuses: ['Draft', 'Scheduled', 'Assigned', 'In Progress', 'Completed', 'Cancelled'], onRow: (item) => navigate(`/jobs/${item.id}`), actions: <Link to="/jobs/catalogue"><Button variant="secondary">Service catalogue</Button></Link> }} />
-}
-
 export function CataloguePage() {
-  return <DataListPage config={{ resource: 'catalogue', singular: 'Service', title: 'Service Catalogue', subtitle: 'Reusable service templates make quotes and jobs faster without changing issued documents.', columns: [{ key: 'name', label: 'Service' }, { key: 'industry', label: 'Industry' }, { key: 'category', label: 'Category' }, { key: 'price', label: 'Default price' }, { key: 'estimatedDuration', label: 'Duration' }, { key: 'status', label: 'Status' }], fields: catalogueFields, statuses: ['Active', 'Inactive'] }} />
+  return <DataListPage config={{ resource: 'catalogue', singular: 'Service', title: 'Service Catalogue', subtitle: 'Create reusable services and select them directly while preparing quotations and invoices.', columns: [{ key: 'name', label: 'Service' }, { key: 'industry', label: 'Industry' }, { key: 'category', label: 'Category' }, { key: 'price', label: 'Default price' }, { key: 'unit', label: 'Unit' }, { key: 'estimatedDuration', label: 'Duration' }, { key: 'status', label: 'Status' }], fields: catalogueFields, statuses: ['Active', 'Inactive'] }} />
 }
 
 export function RecurringPage() {
@@ -109,15 +174,10 @@ export function SubscriptionPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   useEffect(() => { api<Entity | Entity[]>('/subscription').then((value) => setSubscription(Array.isArray(value) ? value[0] || null : value)).catch((e: ApiError) => setError(e.message)).finally(() => setLoading(false)) }, [])
-  const plans = [
-    { name: 'Free', price: 0, caption: 'For getting organized', features: ['Customers and service history', 'Basic quotations & invoices', 'Essential reminders'] },
-    { name: 'Starter', price: 12, caption: 'For independent professionals', features: ['Everything in Free', 'Professional PDF branding', 'Recurring service plans'] },
-    { name: 'Pro', price: 29, caption: 'For growing service businesses', features: ['Everything in Starter', 'Advanced reporting', 'More records and automation'], featured: true },
-    { name: 'Max', price: 59, caption: 'For managed service teams', features: ['Everything in Pro', 'Employee accounts', 'Team and company reporting'] },
-  ]
   return <>
     <PageHeading eyebrow="Subscription" title="A plan that grows with your service business" subtitle="Simple monthly pricing. Your historical records stay available if your plan changes." />
     {error && <ErrorState message={error} />}{loading ? <Skeleton rows={4} /> : subscription && <Card className="mb-6 p-5"><div className="flex items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-muted">Current plan</p><p className="mt-1 text-xl font-bold">{String(subscription.plan || subscription.name || 'Free')}</p><p className="mt-1 text-xs text-muted">{String(subscription.renewalDate ? `Renews ${date(String(subscription.renewalDate))}` : 'Connected subscription data')}</p></div><Badge status={String(subscription.status || 'active')} /></div></Card>}
-    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">{plans.map((plan) => <Card key={plan.name} className={`relative overflow-hidden p-6 ${plan.featured ? 'border-brand-500 ring-2 ring-brand-100' : ''}`}>{plan.featured && <span className="absolute right-0 top-0 rounded-bl-xl bg-brand-700 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white">Most popular</span>}<h3 className="text-lg font-bold">{plan.name}</h3><p className="mt-1 min-h-10 text-xs text-muted">{plan.caption}</p><p className="mt-5 text-3xl font-bold">${plan.price}<span className="text-sm font-medium text-muted"> / month</span></p><Button variant={plan.featured ? 'primary' : 'secondary'} className="mt-6 w-full" onClick={() => window.open('mailto:sales@servibrief.com?subject=ServiBrief%20' + plan.name + '%20plan', '_self')}>{String(subscription?.plan).toLowerCase() === plan.name.toLowerCase() ? 'Current plan' : plan.price === 0 ? 'Start free' : `Choose ${plan.name}`}</Button><ul className="mt-6 space-y-3">{plan.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-xs text-muted"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />{feature}</li>)}</ul></Card>)}</div>
+    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">{planCards.map((plan) => <Card key={plan.name} className={`relative overflow-hidden p-6 ${'featured' in plan && plan.featured ? 'border-brand-500 ring-2 ring-brand-100' : ''}`}>{'featured' in plan && plan.featured && <span className="absolute right-0 top-0 rounded-bl-xl bg-brand-700 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-white">Most popular</span>}<h3 className="text-lg font-bold">{plan.name}</h3><p className="mt-1 min-h-10 text-xs text-muted">{plan.caption}</p><p className="mt-5 text-3xl font-bold">${plan.usd}<span className="text-sm font-medium text-muted"> / ₹{plan.inr}</span></p>{'annualUsd' in plan && <p className="mt-1 text-xs text-muted">Annual: ${plan.annualUsd} / ₹{plan.annualInr}</p>}<Button variant={'featured' in plan && plan.featured ? 'primary' : 'secondary'} className="mt-6 w-full" onClick={() => window.open('mailto:sales@servibrief.com?subject=ServiBrief%20' + plan.name + '%20plan', '_self')}>{String(subscription?.plan).toLowerCase() === plan.name.toLowerCase() ? 'Current plan' : plan.usd === 0 ? 'Start free' : `Choose ${plan.name}`}</Button><ul className="mt-6 space-y-3">{plan.features.map((feature) => <li key={feature} className="flex items-start gap-2 text-xs text-muted"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />{feature}</li>)}</ul></Card>)}</div>
+    <Card className="mt-7 overflow-hidden"><CardHeader title="Plan-based menu visibility" subtitle="Features shown in the workspace follow the active subscription." /><div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-xs"><thead className="bg-slate-50"><tr>{['Menu / capability', 'Free', 'Starter', 'Pro', 'Max'].map((heading) => <th key={heading} className="px-4 py-3 font-bold text-muted">{heading}</th>)}</tr></thead><tbody className="divide-y divide-line">{visibilityRows.map((row) => <tr key={row[0]}>{row.map((cell, index) => <td key={`${row[0]}-${index}`} className={`px-4 py-3 ${index === 0 ? 'font-semibold text-ink' : cell === 'Not included' ? 'text-slate-400' : 'text-brand-700'}`}>{cell}</td>)}</tr>)}</tbody></table></div></Card>
   </>
 }

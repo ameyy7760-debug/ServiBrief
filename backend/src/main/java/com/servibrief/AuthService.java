@@ -12,19 +12,26 @@ import java.util.Map;
 
 import static com.servibrief.TenantEntities.AppUser;
 import static com.servibrief.TenantEntities.Business;
+import static com.servibrief.TenantEntities.BusinessSettings;
+import static com.servibrief.TenantEntities.Subscription;
 
 @Service
 public class AuthService {
     private final UserRepository users;
     private final BusinessRepository businesses;
+    private final BusinessSettingsRepository settings;
+    private final SubscriptionRepository subscriptions;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final CurrentTenant tenant;
 
-    public AuthService(UserRepository users, BusinessRepository businesses, PasswordEncoder passwordEncoder,
+    public AuthService(UserRepository users, BusinessRepository businesses, BusinessSettingsRepository settings,
+                       SubscriptionRepository subscriptions, PasswordEncoder passwordEncoder,
                        AuthenticationManager authenticationManager, CurrentTenant tenant) {
         this.users = users;
         this.businesses = businesses;
+        this.settings = settings;
+        this.subscriptions = subscriptions;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.tenant = tenant;
@@ -57,6 +64,8 @@ public class AuthService {
         business.setCurrency(defaultString(payload, "currency", "INR"));
         business.setTimezone(defaultString(payload, "timezone", "Asia/Kolkata"));
         businesses.save(business);
+        createBusinessSettings(business, fullName, email);
+        createFreeSubscription(business, email);
 
         AppUser user = new AppUser();
         user.setFullName(fullName);
@@ -80,6 +89,8 @@ public class AuthService {
             business.setName(name + "'s Service Business");
             business.setEmail(email);
             businesses.save(business);
+            createBusinessSettings(business, name, email);
+            createFreeSubscription(business, email);
 
             AppUser user = new AppUser();
             user.setFullName(name);
@@ -97,6 +108,30 @@ public class AuthService {
                 "role", user.getRole(), "business", Map.of("id", user.getBusiness().getId(),
                         "name", user.getBusiness().getName(), "currency", user.getBusiness().getCurrency(),
                         "timezone", user.getBusiness().getTimezone()));
+    }
+
+    private void createBusinessSettings(Business business, String ownerName, String email) {
+        BusinessSettings value = new BusinessSettings();
+        value.setBusiness(business);
+        value.setBusinessName(business.getName());
+        value.setOwnerName(ownerName);
+        value.setEmail(email);
+        value.setCreatedBy(email);
+        value.setUpdatedBy(email);
+        settings.save(value);
+    }
+
+    private void createFreeSubscription(Business business, String email) {
+        Subscription value = new Subscription();
+        value.setBusiness(business);
+        value.setPlanCode("FREE");
+        value.setStatus("ACTIVE");
+        value.setBillingCycle("MONTHLY");
+        value.setStartedOn(java.time.LocalDate.now());
+        value.setSeats(1);
+        value.setCreatedBy(email);
+        value.setUpdatedBy(email);
+        subscriptions.save(value);
     }
 
     public AppUser currentUser(Authentication authentication) {
