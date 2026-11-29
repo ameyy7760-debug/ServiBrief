@@ -2,6 +2,8 @@ package com.servibrief;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +15,8 @@ import java.time.LocalDateTime;
 import static com.servibrief.TenantEntities.*;
 
 @Component
+@Profile("demo")
+@ConditionalOnProperty(prefix = "servibrief.demo", name = "enabled", havingValue = "true")
 public class DemoDataSeeder implements CommandLineRunner {
     private final BusinessRepository businesses;
     private final UserRepository users;
@@ -30,7 +34,6 @@ public class DemoDataSeeder implements CommandLineRunner {
     private final SubscriptionPlanRepository plans;
     private final SubscriptionRepository subscriptions;
     private final BusinessSettingsRepository settings;
-    private final BrandingTemplateRepository branding;
     private final ActivityEventRepository activity;
     private final PasswordEncoder encoder;
     private final String email;
@@ -42,21 +45,22 @@ public class DemoDataSeeder implements CommandLineRunner {
                           EquipmentRepository equipment, ReminderRepository reminders,
                           RecurringPlanRepository recurringPlans, TeamMemberRepository team,
                           SubscriptionPlanRepository plans, SubscriptionRepository subscriptions,
-                          BusinessSettingsRepository settings, BrandingTemplateRepository branding,
-                          ActivityEventRepository activity,
+                          BusinessSettingsRepository settings, ActivityEventRepository activity,
                           PasswordEncoder encoder,
-                          @Value("${servibrief.demo.email:admin@servibrief.com}") String email,
-                          @Value("${servibrief.demo.password:password}") String password) {
+                          @Value("${servibrief.demo.email:}") String email,
+                          @Value("${servibrief.demo.password:}") String password) {
         this.businesses = businesses; this.users = users; this.customers = customers; this.templates = templates;
         this.quotations = quotations; this.jobs = jobs; this.reports = reports; this.invoices = invoices;
         this.payments = payments; this.equipment = equipment; this.reminders = reminders;
         this.recurringPlans = recurringPlans; this.team = team; this.plans = plans; this.subscriptions = subscriptions;
         this.encoder = encoder; this.email = email; this.password = password;
-        this.settings = settings; this.branding = branding; this.activity = activity;
+        this.settings = settings; this.activity = activity;
     }
 
     @Override @Transactional
     public void run(String... args) {
+        if (email.isBlank() || password.isBlank())
+            throw new IllegalStateException("Demo profile requires SERVIBRIEF_DEMO_EMAIL and SERVIBRIEF_DEMO_PASSWORD");
         if (users.findByEmailIgnoreCase(email).isPresent()) return;
         Business business = new Business();
         business.setName("ServiBrief Demo Services");
@@ -158,13 +162,6 @@ public class DemoDataSeeder implements CommandLineRunner {
         configuration.setCurrency("INR"); configuration.setQuotationPrefix("QT-"); configuration.setInvoicePrefix("INV-");
         configuration.setValidityDays(30); configuration.setPaymentInstructions("UPI or bank transfer. Please include the invoice number.");
         configuration.setCreatedBy(email); configuration.setUpdatedBy(email); settings.save(configuration);
-
-        BrandingTemplate brandingTemplate = new BrandingTemplate();
-        brandingTemplate.setBusiness(business); brandingTemplate.setName("ServiBrief Professional");
-        brandingTemplate.setType("Invoice"); brandingTemplate.setAccentColor("#245A81");
-        brandingTemplate.setTerms("Payment is due within 30 days. Thank you for your business.");
-        brandingTemplate.setPaymentInstructions(configuration.getPaymentInstructions());
-        brandingTemplate.setCreatedBy(email); brandingTemplate.setUpdatedBy(email); branding.save(brandingTemplate);
 
         ActivityEvent event = new ActivityEvent();
         event.setBusiness(business); event.setEmployeeName(technician.getFullName()); event.setAction("Completed");

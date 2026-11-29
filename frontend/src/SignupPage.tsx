@@ -3,7 +3,7 @@ import { ArrowRight, Building2, Check, Eye, EyeOff, Loader2, LockKeyhole } from 
 import { Link, Navigate } from 'react-router-dom'
 import { googleConfig } from './api'
 import { useAuth } from './auth'
-import { Button, Field } from './ui'
+import { Button, Field, GoogleButton } from './ui'
 
 export default function SignupPage() {
   const { user, register, checking } = useAuth()
@@ -15,7 +15,7 @@ export default function SignupPage() {
   const [error, setError] = useState('')
 
   if (checking) return <div className="grid min-h-screen place-items-center bg-canvas"><Loader2 className="h-8 w-8 animate-spin text-brand-700" /></div>
-  if (user) return <Navigate to="/" replace />
+  if (user) return <Navigate to="/dashboard" replace />
 
   const update = (key: keyof typeof form, value: string) => setForm({ ...form, [key]: value })
   const submit = async (event: React.FormEvent) => {
@@ -56,7 +56,7 @@ export default function SignupPage() {
     <main className="flex items-center justify-center p-6 sm:p-10">
       <div className="w-full max-w-xl">
         <div className="mb-8"><div className="mb-7 flex items-center gap-3 lg:hidden"><span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-700 font-black text-white">S</span><span className="text-xl font-bold text-brand-900">ServiBrief</span></div><p className="text-sm font-semibold text-brand-600">Create your workspace</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-ink">Start serving with clarity.</h2><p className="mt-2 text-sm text-muted">Set up your owner account and business in one step.</p></div>
-        <Button type="button" variant="secondary" className="h-12 w-full bg-white" loading={googleLoading} onClick={continueWithGoogle}><span className="grid h-5 w-5 place-items-center rounded-full bg-gradient-to-br from-blue-500 via-red-500 to-yellow-400 text-[10px] font-black text-white">G</span>Continue with Google</Button>
+        <GoogleButton loading={googleLoading} onClick={continueWithGoogle} />
         <div className="my-6 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-line" />or create with email<span className="h-px flex-1 bg-line" /></div>
         <form className="space-y-5" onSubmit={submit}>
           <div className="grid gap-5 sm:grid-cols-2"><Field label="Your full name" autoComplete="name" value={form.fullName} onChange={(e) => update('fullName', e.target.value)} required /><Field label="Business name" value={form.businessName} onChange={(e) => update('businessName', e.target.value)} required /></div>

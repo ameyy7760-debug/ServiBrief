@@ -19,6 +19,11 @@ export type Entity = {
   date?: string
   createdAt?: string
   updatedAt?: string
+  createdBy?: string
+  updatedBy?: string
+  creatorName?: string
+  employeeName?: string
+  employeeEmail?: string
   description?: string
   address?: string
   role?: string
@@ -39,7 +44,8 @@ export type Dashboard = {
 export type FieldDefinition = {
   name: string
   label: string
-  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'textarea' | 'select'
+  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'password' | 'textarea' | 'select'
+  minLength?: number
   placeholder?: string
   required?: boolean
   options?: string[]

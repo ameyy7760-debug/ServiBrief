@@ -1,6 +1,6 @@
 package com.servibrief;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import org.springframework.beans.BeanWrapperImpl;
@@ -28,9 +28,11 @@ public class ResourceService {
     private final PaymentRepository payments;
     private final JobRepository jobs;
     private final SubscriptionRepository subscriptions;
+    private final ReminderRepository reminders;
     private final BusinessSettingsRepository settings;
     private final ActivityEventRepository activity;
     private final Entitlements entitlements;
+    private final UserRepository users;
 
     public ResourceService(CustomerRepository customers, ServiceTemplateRepository templates,
                            QuotationRepository quotations, JobRepository jobs, ServiceReportRepository reports,
@@ -38,8 +40,9 @@ public class ResourceService {
                            ReminderRepository reminders, RecurringPlanRepository recurringPlans,
                            TeamMemberRepository teamMembers, SubscriptionPlanRepository plans,
                            SubscriptionRepository subscriptions, BusinessSettingsRepository settings,
-                           BrandingTemplateRepository branding, ActivityEventRepository activity,
+                           ActivityEventRepository activity,
                            Entitlements entitlements,
+                           UserRepository users,
                            CurrentTenant tenant,
                            ObjectMapper mapper, Validator validator) {
         this.customers = customers;
@@ -51,9 +54,11 @@ public class ResourceService {
         this.payments = payments;
         this.jobs = jobs;
         this.subscriptions = subscriptions;
+        this.reminders = reminders;
         this.settings = settings;
         this.activity = activity;
         this.entitlements = entitlements;
+        this.users = users;
         repositories.put(Customer.class, customers);
         repositories.put(ServiceTemplate.class, templates);
         repositories.put(Quotation.class, quotations);
@@ -68,52 +73,71 @@ public class ResourceService {
         repositories.put(SubscriptionPlan.class, plans);
         repositories.put(Subscription.class, subscriptions);
         repositories.put(BusinessSettings.class, settings);
-        repositories.put(BrandingTemplate.class, branding);
         repositories.put(ActivityEvent.class, activity);
     }
 
     public List<?> list(Class<? extends BaseEntity> type) {
         entitlements.requireResource(type);
-        return repo(type).findAllByBusinessIdOrderByIdDesc(tenant.business().getId());
+        List<? extends BaseEntity> values = repo(type).findAllByBusinessIdOrderByIdDesc(tenant.business().getId())
+                .stream().filter(value -> canRead(type, value)).toList();
+        enrichCreators(values);
+        if (type == Reminder.class) values.forEach(value -> enrichReminder((Reminder) value));
+        return values;
     }
 
     @Transactional
     public List<Invoice> listInvoices() {
-        List<Invoice> values = invoices.findAllByBusinessIdOrderByIdDesc(tenant.business().getId());
-        List<Payment> paymentRows = payments.findAllByBusinessIdOrderByIdDesc(tenant.business().getId());
-        values.forEach(invoice -> {
-            BigDecimal paid = paymentRows.stream()
-                    .filter(payment -> Objects.equals(payment.getInvoiceId(), invoice.getId()))
-                    .map(Payment::getAmount)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal expectedBalance = invoice.getTotal().subtract(paid);
-            if (invoice.getBalance() == null || invoice.getBalance().compareTo(expectedBalance) != 0) {
-                invoice.setBalance(expectedBalance.max(BigDecimal.ZERO));
-                invoice.setStatus(expectedBalance.signum() == 0 ? "PAID"
-                        : paid.signum() > 0 ? "PARTIALLY_PAID" : "DUE");
-                invoice.setUpdatedBy(tenant.email());
-                invoices.save(invoice);
-            }
-        });
-        return values;
+        List<Invoice> values = invoices.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
+                .filter(value -> canRead(Invoice.class, value)).toList();
+        enrichCreators(values);
+        return normalizedInvoices(values);
     }
 
     @SuppressWarnings("unchecked")
     public <T extends BaseEntity> T get(Class<T> type, Long id) {
         entitlements.requireResource(type);
-        return (T) repo(type).findByIdAndBusinessId(id, tenant.business().getId())
+        T value = (T) repo(type).findByIdAndBusinessId(id, tenant.business().getId())
                 .orElseThrow(() -> notFound(type.getSimpleName(), id));
+        requireReadable(type, value);
+        enrichCreator(value);
+        if (value instanceof Reminder reminder) enrichReminder(reminder);
+        return value;
+    }
+
+    @Transactional
+    public Invoice getInvoice(Long id) {
+        Invoice invoice = lockedInvoice(id);
+        BigDecimal paid = paidForInvoice(id);
+        updateInvoiceFromPayment(invoice, invoice.getTotal().subtract(paid).max(BigDecimal.ZERO), paid);
+        if (invoice.getReServiceDate() == null) {
+            invoice.setReServiceDate(get(Customer.class, invoice.getCustomerId()).getReServiceDate());
+        }
+        enrichCreator(invoice);
+        return invoice;
     }
 
     @Transactional
     public Object create(Class<? extends BaseEntity> type, Map<String, Object> body) {
         entitlements.requireResource(type);
-        if (type == Invoice.class) normalizeInvoiceAliases(body);
+        if (type == Invoice.class) {
+            Long customerId = customerIdFromInvoiceBody(body);
+            normalizeInvoiceAliases(body);
+            if (customerId != null) body.put("customerId", customerId);
+        }
+        if (type == Reminder.class) {
+            body.remove("autoGenerated");
+            body.remove("sourceCustomerId");
+        }
         BaseEntity entity = mapper.convertValue(body, type);
         if (entity instanceof Invoice invoice) invoice.setCurrency(currentSettings().getCurrency());
         prepareAndValidate(type, entity, true);
         Object saved = save(type, entity);
+        if (entity instanceof Invoice invoice && invoice.getReServiceDate() != null) {
+            syncCustomerReServiceDate(invoice.getCustomerId(), invoice.getReServiceDate());
+        }
+        if (entity instanceof Customer customer) syncCustomerReminder(customer);
         if (type != ActivityEvent.class) audit("Created", entity);
+        enrichCreator(entity);
         return saved;
     }
 
@@ -137,6 +161,7 @@ public class ResourceService {
         Quotation saved = quotations.save(quotation);
         enrichQuotation(saved);
         audit("Created", saved);
+        enrichCreator(saved);
         return saved;
     }
 
@@ -144,6 +169,7 @@ public class ResourceService {
     public Quotation updateQuotation(Long id, Map<String, Object> body) {
         normalizeQuotationAliases(body);
         Quotation quotation = get(Quotation.class, id);
+        rejectEmployeeReferenceChange(body, "customerId", quotation.getCustomerId());
         if (body.get("customerDetails") instanceof Map<?, ?> details) {
             Customer customer = get(Customer.class, quotation.getCustomerId());
             String name = text(details.get("customerName"));
@@ -161,6 +187,7 @@ public class ResourceService {
             if (details.containsKey("notes")) customer.setNotes(text(details.get("notes")));
             customer.setUpdatedBy(tenant.email());
             customers.save(customer);
+            audit("Updated", customer);
         }
         body.remove("customerDetails");
         body.remove("customerName");
@@ -168,6 +195,7 @@ public class ResourceService {
         body.remove("id");
         body.remove("business");
         body.remove("number");
+        stripServerFields(body);
         applyLineItems(body, quotation::setLineItems);
         applyDocumentDates(body, quotation::setIssueDate, quotation::setValidUntil);
         BeanWrapperImpl wrapper = new BeanWrapperImpl(quotation);
@@ -178,11 +206,14 @@ public class ResourceService {
         audit("Updated", quotation);
         Quotation saved = quotations.save(quotation);
         enrichQuotation(saved);
+        enrichCreator(saved);
         return saved;
     }
 
     public List<Quotation> listQuotations() {
-        List<Quotation> values = quotations.findAllByBusinessIdOrderByIdDesc(tenant.business().getId());
+        List<Quotation> values = quotations.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
+                .filter(value -> canRead(Quotation.class, value)).toList();
+        enrichCreators(values);
         values.forEach(this::enrichQuotation);
         return values;
     }
@@ -200,19 +231,24 @@ public class ResourceService {
 
     private static void normalizeQuotationAliases(Map<String, Object> body) {
         if (body.containsKey("date") && !body.containsKey("issueDate")) body.put("issueDate", body.get("date"));
-        if (body.containsKey("dueDate") && !body.containsKey("validUntil")) body.put("validUntil", body.get("dueDate"));
         if (body.containsKey("notes")) body.put("description", body.get("notes"));
         body.remove("date");
         body.remove("dueDate");
+        body.remove("validUntil");
+        body.remove("reServiceDate");
         body.remove("notes");
     }
 
     private static void normalizeInvoiceAliases(Map<String, Object> body) {
         if (body.containsKey("date") && !body.containsKey("issueDate")) body.put("issueDate", body.get("date"));
         if (body.containsKey("notes")) body.put("description", body.get("notes"));
+        body.remove("customerDetails");
         body.remove("date");
+        body.remove("dueDate");
         body.remove("notes");
         body.remove("number");
+        body.remove("status");
+        body.remove("balance");
     }
 
     private Long createOrFindCustomerFromQuotation(Map<String, Object> body) {
@@ -226,7 +262,8 @@ public class ResourceService {
         final String phone = mobile.isBlank() ? text(details.get("phone")) : mobile;
         final String normalizedPhone = normalizePhone(phone);
 
-        List<Customer> existing = customers.findAllByBusinessIdOrderByIdDesc(tenant.business().getId());
+        List<Customer> existing = customers.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
+                .filter(customer -> canRead(Customer.class, customer)).toList();
         Optional<Customer> match = existing.stream().filter(customer ->
                 (!email.isBlank() && email.equalsIgnoreCase(Optional.ofNullable(customer.getEmail()).orElse(""))) ||
                 (!normalizedPhone.isBlank() && normalizedPhone.equals(normalizePhone(Optional.ofNullable(customer.getPhone()).orElse(""))))
@@ -247,7 +284,18 @@ public class ResourceService {
         customer.setUpdatedBy(tenant.email());
         var violations = validator.validate(customer);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
-        return customers.save(customer).getId();
+        Customer saved = customers.save(customer);
+        audit("Created", saved);
+        return saved.getId();
+    }
+
+    private Long customerIdFromInvoiceBody(Map<String, Object> body) {
+        Object rawCustomerId = body.get("customerId");
+        if (rawCustomerId != null && !rawCustomerId.toString().isBlank()
+                && !"other".equalsIgnoreCase(rawCustomerId.toString())) {
+            return mapper.convertValue(rawCustomerId, Long.class);
+        }
+        return createOrFindCustomerFromQuotation(body);
     }
 
     private static String text(Object value) { return value == null ? "" : value.toString().trim(); }
@@ -259,15 +307,29 @@ public class ResourceService {
     public Object update(Class<? extends BaseEntity> type, Long id, Map<String, Object> body) {
         entitlements.requireResource(type);
         if (type == Invoice.class) return updateInvoice(id, body);
+        if (type == Reminder.class) {
+            body.remove("autoGenerated");
+            body.remove("sourceCustomerId");
+        }
         BaseEntity current = get(type, id);
-        body.remove("id"); body.remove("business"); body.remove("createdAt"); body.remove("createdBy");
+        requireMutable(type, current);
+        if (entitlements.isEmployee()) rejectEmployeeReferenceChanges(current, body);
+        applyNullableDate(body, "reServiceDate", value -> {
+            if (current instanceof Customer customer) customer.setReServiceDate(value);
+        });
+        applyNullableDate(body, "dueDate", value -> {
+            if (current instanceof Reminder reminder) reminder.setDueDate(value);
+        });
+        stripServerFields(body);
         BeanWrapperImpl wrapper = new BeanWrapperImpl(current);
         body.forEach((key, value) -> {
             if (wrapper.isWritableProperty(key)) wrapper.setPropertyValue(key, value);
         });
         prepareAndValidate(type, current, false);
         Object saved = save(type, current);
+        if (current instanceof Customer customer) syncCustomerReminder(customer);
         if (type != ActivityEvent.class) audit("Updated", current);
+        enrichCreator(current);
         return saved;
     }
 
@@ -278,18 +340,29 @@ public class ResourceService {
             deletePayment(id);
             return;
         }
-        if (type == Invoice.class && payments.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
-                .anyMatch(payment -> Objects.equals(payment.getInvoiceId(), id))) {
-            throw bad("INVOICE_HAS_PAYMENTS", "An invoice with recorded payments cannot be deleted");
+        if (type == Invoice.class) {
+            Invoice invoice = lockedInvoice(id);
+            if (payments.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
+                    .anyMatch(payment -> Objects.equals(payment.getInvoiceId(), id))) {
+                throw bad("INVOICE_HAS_PAYMENTS", "An invoice with recorded payments cannot be deleted");
+            }
+            audit("Deleted", invoice);
+            invoices.delete(invoice);
+            return;
         }
         BaseEntity entity = get(type, id);
+        requireMutable(type, entity);
         if (type != ActivityEvent.class) audit("Deleted", entity);
         repo(type).delete(entity);
     }
 
     @Transactional
     public Invoice updateInvoice(Long id, Map<String, Object> body) {
-        Invoice invoice = get(Invoice.class, id);
+        Invoice invoice = lockedInvoice(id);
+        boolean hasReServiceDate = body.containsKey("reServiceDate");
+        LocalDate reServiceDate = hasReServiceDate && body.get("reServiceDate") != null
+                && !body.get("reServiceDate").toString().isBlank()
+                ? LocalDate.parse(body.get("reServiceDate").toString().substring(0, 10)) : null;
         rejectChangedReference(body, "customerId", invoice.getCustomerId());
         rejectChangedReference(body, "quotationId", invoice.getQuotationId());
         rejectChangedReference(body, "jobId", invoice.getJobId());
@@ -300,6 +373,7 @@ public class ResourceService {
         normalizeInvoiceAliases(body);
         applyLineItems(body, invoice::setLineItems);
         applyDocumentDates(body, invoice::setIssueDate, invoice::setDueDate);
+        applyNullableDate(body, "reServiceDate", invoice::setReServiceDate);
         BeanWrapperImpl wrapper = new BeanWrapperImpl(invoice);
         body.forEach((key, value) -> {
             if (wrapper.isWritableProperty(key)) wrapper.setPropertyValue(key, value);
@@ -316,7 +390,14 @@ public class ResourceService {
         invoice.setUpdatedBy(tenant.email());
         var violations = validator.validate(invoice);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
-        return invoices.save(invoice);
+        Invoice saved = invoices.save(invoice);
+        audit("Updated", saved);
+        enrichCreator(saved);
+        if (hasReServiceDate) {
+            syncCustomerReServiceDate(saved.getCustomerId(), reServiceDate);
+            saved.setReServiceDate(reServiceDate);
+        }
+        return saved;
     }
 
     private void rejectChangedReference(Map<String, Object> body, String key, Long existing) {
@@ -356,7 +437,7 @@ public class ResourceService {
     public Payment recordPayment(Map<String, Object> body) {
         Payment payment = mapper.convertValue(body, Payment.class);
         if (payment.getInvoiceId() == null) throw bad("VALIDATION_ERROR", "invoiceId is required");
-        Invoice invoice = get(Invoice.class, payment.getInvoiceId());
+        Invoice invoice = lockedInvoice(payment.getInvoiceId());
         repairInvoiceBalance(invoice);
         prepareAndValidate(Payment.class, payment, true);
         BigDecimal amount = payment.getAmount();
@@ -364,27 +445,24 @@ public class ResourceService {
             throw bad("PAYMENT_EXCEEDS_BALANCE", "Payment cannot exceed the invoice balance");
         payment.setBusiness(tenant.business());
         payment.setCreatedBy(tenant.email());
-        payments.save(payment);
-        invoice.setBalance(invoice.getBalance().subtract(amount));
-        invoice.setStatus(invoice.getBalance().compareTo(BigDecimal.ZERO) == 0
-                ? "PAID" : "PARTIALLY_PAID");
-        invoice.setUpdatedBy(tenant.email());
-        invoices.save(invoice);
+        payments.saveAndFlush(payment);
+        reconcileInvoice(invoice);
+        audit("Created", payment);
+        enrichCreator(payment);
         return payment;
     }
 
     private void repairInvoiceBalance(Invoice invoice) {
-        BigDecimal paid = payments.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
-                .filter(payment -> Objects.equals(payment.getInvoiceId(), invoice.getId()))
-                .map(Payment::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        invoice.setBalance(invoice.getTotal().subtract(paid).max(BigDecimal.ZERO));
+        BigDecimal paid = paidForInvoice(invoice.getId());
+        updateInvoiceFromPayment(invoice, invoice.getTotal().subtract(paid).max(BigDecimal.ZERO), paid);
     }
 
     @Transactional
     public Payment updatePayment(Long id, Map<String, Object> body) {
         Payment existing = get(Payment.class, id);
-        Invoice invoice = get(Invoice.class, existing.getInvoiceId());
+        Invoice invoice = lockedInvoice(existing.getInvoiceId());
+        existing = lockedPayment(id);
+        repairInvoiceBalance(invoice);
         BigDecimal available = invoice.getBalance().add(existing.getAmount());
         BigDecimal requestedAmount = body.containsKey("amount")
                 ? mapper.convertValue(body.get("amount"), BigDecimal.class) : existing.getAmount();
@@ -396,6 +474,7 @@ public class ResourceService {
         if (requestedAmount.compareTo(available) > 0)
             throw bad("PAYMENT_EXCEEDS_BALANCE", "Payment cannot exceed the invoice balance");
         body.remove("id"); body.remove("invoiceId"); body.remove("business");
+        stripServerFields(body);
         BeanWrapperImpl wrapper = new BeanWrapperImpl(existing);
         body.forEach((key, value) -> {
             if (wrapper.isWritableProperty(key)) wrapper.setPropertyValue(key, value);
@@ -404,17 +483,22 @@ public class ResourceService {
         existing.setUpdatedBy(tenant.email());
         var violations = validator.validate(existing);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
-        payments.save(existing);
-        updateInvoiceFromPayment(invoice, available.subtract(requestedAmount));
+        payments.saveAndFlush(existing);
+        reconcileInvoice(invoice);
+        audit("Updated", existing);
+        enrichCreator(existing);
         return existing;
     }
 
     @Transactional
     public void deletePayment(Long id) {
         Payment payment = get(Payment.class, id);
-        Invoice invoice = get(Invoice.class, payment.getInvoiceId());
+        Invoice invoice = lockedInvoice(payment.getInvoiceId());
+        payment = lockedPayment(id);
         payments.delete(payment);
-        updateInvoiceFromPayment(invoice, invoice.getBalance().add(payment.getAmount()));
+        payments.flush();
+        reconcileInvoice(invoice);
+        audit("Deleted", payment);
     }
 
     @Transactional
@@ -437,7 +521,6 @@ public class ResourceService {
         invoice.setTotal(quote.getTotal());
         invoice.setBalance(quote.getTotal());
         invoice.setCurrency(quote.getCurrency());
-        invoice.setDueDate(LocalDate.now().plusDays(30));
         invoice.setLineItems(copyLineItems(quote.getLineItems()));
         invoice.setCreatedBy(tenant.email());
         invoice.setUpdatedBy(tenant.email());
@@ -447,6 +530,9 @@ public class ResourceService {
         quote.setConvertedInvoiceId(invoice.getId());
         quote.setUpdatedBy(tenant.email());
         quotations.save(quote);
+        audit("Created", invoice);
+        audit("Updated", quote);
+        enrichCreator(invoice);
         return invoice;
     }
 
@@ -462,35 +548,65 @@ public class ResourceService {
         }).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
 
+    @Transactional
     public Map<String, Object> customerDetail(Long id) {
         Customer customer = get(Customer.class, id);
         Long bid = tenant.business().getId();
         List<Map<String, Object>> timeline = new ArrayList<>();
         quotations.findAllByBusinessIdOrderByIdDesc(bid).stream()
+                .filter(value -> canRead(Quotation.class, value))
                 .filter(x -> Objects.equals(x.getCustomerId(), id))
                 .forEach(x -> timeline.add(activity("quotation", x.getId(), x.getNumber(), x.getStatus(), x.getCreatedAt())));
-        invoices.findAllByBusinessIdOrderByIdDesc(bid).stream()
+        normalizedInvoices(invoices.findAllByBusinessIdOrderByIdDesc(bid).stream()
+                .filter(value -> canRead(Invoice.class, value)).toList()).stream()
                 .filter(x -> Objects.equals(x.getCustomerId(), id))
                 .forEach(x -> timeline.add(activity("invoice", x.getId(), x.getNumber(), x.getStatus(), x.getCreatedAt())));
         return Map.of("customer", customer, "timeline", timeline);
     }
 
+    @Transactional
     public Map<String, Object> dashboard() {
         Long bid = tenant.business().getId();
-        var invoiceRows = invoices.findAllByBusinessIdOrderByIdDesc(bid);
+        var invoiceRows = normalizedInvoices(invoices.findAllByBusinessIdOrderByIdDesc(bid));
         long overdue = invoiceRows.stream()
                 .filter(i -> !"PAID".equals(i.getStatus()) && i.getDueDate() != null && i.getDueDate().isBefore(LocalDate.now())).count();
-        return Map.ofEntries(
-                Map.entry("customerCount", customers.findAllByBusinessIdOrderByIdDesc(bid).size()),
-                Map.entry("quotationCount", quotations.findAllByBusinessIdOrderByIdDesc(bid).size()),
-                Map.entry("invoiceCount", invoiceRows.size()),
-                Map.entry("overdueInvoiceCount", overdue),
-                Map.entry("totalInvoiced", invoiceRows.stream().map(Invoice::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add)),
-                Map.entry("outstandingBalance", invoiceRows.stream().map(Invoice::getBalance).reduce(BigDecimal.ZERO, BigDecimal::add)),
-                Map.entry("totalPayments", payments.findAllByBusinessIdOrderByIdDesc(bid).stream()
-                        .map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add)),
-                Map.entry("recentInvoices", invoiceRows.stream().limit(5).toList())
-        );
+        int customerCount = customers.findAllByBusinessIdOrderByIdDesc(bid).size();
+        int quotationCount = quotations.findAllByBusinessIdOrderByIdDesc(bid).size();
+        long activeJobs = jobs.findAllByBusinessIdOrderByIdDesc(bid).stream()
+                .filter(job -> !"COMPLETED".equalsIgnoreCase(job.getStatus()) && !"CANCELLED".equalsIgnoreCase(job.getStatus()))
+                .count();
+        BigDecimal totalInvoiced = invoiceRows.stream().map(Invoice::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal outstanding = invoiceRows.stream().map(Invoice::getBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var paymentRows = payments.findAllByBusinessIdOrderByIdDesc(bid);
+        BigDecimal totalPayments = paymentRows.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<Map<String, Object>> series = new ArrayList<>();
+        for (int offset = 5; offset >= 0; offset--) {
+            YearMonth month = YearMonth.now().minusMonths(offset);
+            BigDecimal value = paymentRows.stream()
+                    .filter(payment -> payment.getPaidOn() != null && YearMonth.from(payment.getPaidOn()).equals(month))
+                    .map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            series.add(Map.of("label", month.getMonth().toString().substring(0, 3) + " " + month.getYear(),
+                    "revenue", value, "value", value));
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("customerCount", customerCount);
+        result.put("quotationCount", quotationCount);
+        result.put("invoiceCount", invoiceRows.size());
+        result.put("overdueInvoiceCount", overdue);
+        result.put("totalInvoiced", totalInvoiced);
+        result.put("outstandingBalance", outstanding);
+        result.put("totalPayments", totalPayments);
+        result.put("currency", currentSettings().getCurrency());
+        result.put("metrics", Map.of(
+                "revenue", totalPayments,
+                "outstanding", outstanding,
+                "activeJobs", activeJobs,
+                "customers", customerCount));
+        result.put("revenueSeries", series);
+        result.put("recentInvoices", invoiceRows.stream().limit(5).toList());
+        result.put("upcomingJobs", jobs.findAllByBusinessIdOrderByIdDesc(bid).stream().limit(5).toList());
+        result.put("recentActivity", activity.findAllByBusinessIdOrderByIdDesc(bid).stream().limit(5).toList());
+        return result;
     }
 
     public BusinessSettings currentSettings() {
@@ -516,6 +632,7 @@ public class ResourceService {
         BusinessSettings value = currentSettings();
         body.remove("id"); body.remove("business"); body.remove("createdAt"); body.remove("updatedAt");
         body.remove("nextQuotationNumber"); body.remove("nextInvoiceNumber");
+        body.remove("emailNotifications");
         BeanWrapperImpl wrapper = new BeanWrapperImpl(value);
         body.forEach((key, update) -> {
             if (wrapper.isWritableProperty(key)) wrapper.setPropertyValue(key, update);
@@ -584,10 +701,64 @@ public class ResourceService {
         return map;
     }
 
-    private void updateInvoiceFromPayment(Invoice invoice, BigDecimal balance) {
-        invoice.setBalance(balance);
-        invoice.setStatus(balance.signum() == 0 ? "PAID"
-                : balance.compareTo(invoice.getTotal()) < 0 ? "PARTIALLY_PAID" : "DUE");
+    private Invoice lockedInvoice(Long id) {
+        entitlements.requireResource(Invoice.class);
+        Invoice invoice = invoices.findByIdAndBusinessIdForUpdate(id, tenant.business().getId())
+                .orElseThrow(() -> notFound("Invoice", id));
+        requireReadable(Invoice.class, invoice);
+        return invoice;
+    }
+
+    private Payment lockedPayment(Long id) {
+        entitlements.requireResource(Payment.class);
+        Payment payment = payments.findOneByIdAndBusinessId(id, tenant.business().getId())
+                .orElseThrow(() -> notFound("Payment", id));
+        requireReadable(Payment.class, payment);
+        return payment;
+    }
+
+    private BigDecimal paidForInvoice(Long invoiceId) {
+        return payments.findAllByBusinessIdOrderByIdDesc(tenant.business().getId()).stream()
+                .filter(payment -> Objects.equals(payment.getInvoiceId(), invoiceId))
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private List<Invoice> normalizedInvoices(List<Invoice> candidates) {
+        return candidates.stream().map(candidate -> {
+            Invoice invoice = lockedInvoice(candidate.getId());
+            BigDecimal paid = paidForInvoice(invoice.getId());
+            BigDecimal expectedBalance = invoice.getTotal().subtract(paid).max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP);
+            String expectedStatus = invoiceStatus(expectedBalance, paid);
+            if (invoice.getBalance() == null
+                    || invoice.getBalance().compareTo(expectedBalance) != 0
+                    || !Objects.equals(invoice.getStatus(), expectedStatus)) {
+                invoice.setBalance(expectedBalance);
+                invoice.setStatus(expectedStatus);
+                invoice.setUpdatedBy(tenant.email());
+                invoices.save(invoice);
+            }
+            if (invoice.getReServiceDate() == null) {
+                invoice.setReServiceDate(get(Customer.class, invoice.getCustomerId()).getReServiceDate());
+            }
+            return invoice;
+        }).toList();
+    }
+
+    private void reconcileInvoice(Invoice invoice) {
+        BigDecimal paid = paidForInvoice(invoice.getId());
+        updateInvoiceFromPayment(invoice, invoice.getTotal().subtract(paid).max(BigDecimal.ZERO), paid);
+    }
+
+    private static String invoiceStatus(BigDecimal balance, BigDecimal paid) {
+        if (balance.signum() <= 0) return "PAID";
+        return paid.signum() > 0 ? "PARTIALLY_PAID" : "DUE";
+    }
+
+    private void updateInvoiceFromPayment(Invoice invoice, BigDecimal balance, BigDecimal paid) {
+        invoice.setBalance(balance.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
+        invoice.setStatus(invoiceStatus(invoice.getBalance(), paid));
         invoice.setUpdatedBy(tenant.email());
         invoices.save(invoice);
     }
@@ -603,9 +774,18 @@ public class ResourceService {
         ensureRelations(type, entity);
         recalculateDocumentTotals(entity);
         assignDocumentNumbers(type, entity, creating);
-        if (entity instanceof Invoice invoice && (creating || invoice.getBalance() == null)) invoice.setBalance(invoice.getTotal());
+        if (entity instanceof Invoice invoice) {
+            BigDecimal balance = creating ? invoice.getTotal() : paidSafeBalance(invoice);
+            invoice.setBalance(balance.max(BigDecimal.ZERO));
+            invoice.setStatus(invoiceStatus(invoice.getBalance(),
+                    creating ? BigDecimal.ZERO : invoice.getTotal().subtract(balance)));
+        }
         var violations = validator.validate(entity);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+    }
+
+    private BigDecimal paidSafeBalance(Invoice invoice) {
+        return invoice.getTotal().subtract(paidForInvoice(invoice.getId())).max(BigDecimal.ZERO);
     }
 
     private void recalculateDocumentTotals(BaseEntity entity) {
@@ -614,14 +794,18 @@ public class ResourceService {
                 : entity instanceof Invoice invoice ? invoice.getLineItems() : List.of();
         if (items.isEmpty()) return;
         BigDecimal subtotal = items.stream()
-                .map(item -> item.getQuantity().multiply(item.getUnitPrice()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(item -> item.getQuantity().multiply(item.getUnitPrice())
+                        .setScale(2, RoundingMode.HALF_UP))
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
         if (entity instanceof Quotation quotation) {
             quotation.setSubtotal(subtotal);
-            quotation.setTotal(subtotal.add(Optional.ofNullable(quotation.getTax()).orElse(BigDecimal.ZERO)));
+            quotation.setTotal(subtotal.add(Optional.ofNullable(quotation.getTax()).orElse(BigDecimal.ZERO))
+                    .setScale(2, RoundingMode.HALF_UP));
         } else if (entity instanceof Invoice invoice) {
             invoice.setSubtotal(subtotal);
-            invoice.setTotal(subtotal.add(Optional.ofNullable(invoice.getTax()).orElse(BigDecimal.ZERO)));
+            invoice.setTotal(subtotal.add(Optional.ofNullable(invoice.getTax()).orElse(BigDecimal.ZERO))
+                    .setScale(2, RoundingMode.HALF_UP));
         }
     }
 
@@ -648,6 +832,152 @@ public class ResourceService {
             if (e.getEquipmentId() != null) get(Equipment.class, e.getEquipmentId());
         }
         if (entity instanceof RecurringPlan e) ensureCustomer(e.getCustomerId());
+    }
+
+    private boolean canRead(Class<? extends BaseEntity> type, BaseEntity value) {
+        if (!entitlements.isEmployee()) return true;
+        if (type == ServiceTemplate.class) return true;
+        if (type == Reminder.class && value instanceof Reminder reminder)
+            return isCreatedByCurrentUser(reminder) || isOwnCustomer(reminder.getCustomerId());
+        if (type == Payment.class && value instanceof Payment payment)
+            return isCreatedByCurrentUser(payment) || isOwnInvoice(payment.getInvoiceId());
+        if (type == ActivityEvent.class || type == TeamMember.class
+                || type == SubscriptionPlan.class || type == Subscription.class
+                || type == BusinessSettings.class) return false;
+        return isCreatedByCurrentUser(value);
+    }
+
+    private void requireReadable(Class<? extends BaseEntity> type, BaseEntity value) {
+        if (!canRead(type, value)) throw notFound(type.getSimpleName(), value.getId());
+    }
+
+    private void requireMutable(Class<? extends BaseEntity> type, BaseEntity value) {
+        if (!entitlements.isEmployee()) return;
+        boolean allowed = type == ServiceTemplate.class ? isCreatedByCurrentUser(value)
+                : value instanceof Reminder reminder ? isCreatedByCurrentUser(reminder)
+                        || isOwnCustomer(reminder.getCustomerId())
+                : value instanceof Payment payment ? isCreatedByCurrentUser(payment)
+                        || isOwnInvoice(payment.getInvoiceId())
+                : isCreatedByCurrentUser(value);
+        if (!allowed) throw notFound(type.getSimpleName(), value.getId());
+    }
+
+    private boolean isCreatedByCurrentUser(BaseEntity value) {
+        return value.getCreatedBy() != null && value.getCreatedBy().equalsIgnoreCase(tenant.email());
+    }
+
+    private boolean isOwnCustomer(Long customerId) {
+        if (customerId == null) return false;
+        return customers.findByIdAndBusinessId(customerId, tenant.business().getId())
+                .filter(this::isCreatedByCurrentUser).isPresent();
+    }
+
+    private boolean isOwnInvoice(Long invoiceId) {
+        if (invoiceId == null) return false;
+        return invoices.findByIdAndBusinessId(invoiceId, tenant.business().getId())
+                .filter(this::isCreatedByCurrentUser).isPresent();
+    }
+
+    private void rejectEmployeeReferenceChanges(BaseEntity current, Map<String, Object> body) {
+        BeanWrapperImpl wrapper = new BeanWrapperImpl(current);
+        for (String key : List.of("customerId", "invoiceId", "quotationId", "jobId",
+                "equipmentId", "sourceCustomerId")) {
+            if (!body.containsKey(key) || !wrapper.isReadableProperty(key)) continue;
+            Object supplied = body.get(key);
+            Long requested = supplied == null || supplied.toString().isBlank()
+                    ? null : mapper.convertValue(supplied, Long.class);
+            Object existing = wrapper.getPropertyValue(key);
+            if (!Objects.equals(requested, existing))
+                throw bad("IMMUTABLE_RECORD_RELATION", "Record references cannot be changed");
+        }
+    }
+
+    private void rejectEmployeeReferenceChange(Map<String, Object> body, String key, Long existing) {
+        if (entitlements.isEmployee() && body.containsKey(key)) rejectChangedReference(body, key, existing);
+    }
+
+    private static void stripServerFields(Map<String, Object> body) {
+        body.remove("id");
+        body.remove("business");
+        body.remove("createdAt");
+        body.remove("createdBy");
+        body.remove("updatedAt");
+        body.remove("updatedBy");
+        body.remove("employeeId");
+        body.remove("employeeName");
+        body.remove("employeeEmail");
+        body.remove("creatorName");
+    }
+
+    private void enrichCreators(List<? extends BaseEntity> values) {
+        Map<String, AppUser> names = users.findAllByBusinessId(tenant.business().getId()).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        user -> user.getEmail().toLowerCase(Locale.ROOT), user -> user, (left, right) -> left));
+        values.forEach(value -> enrichCreator(value, names));
+    }
+
+    private void enrichCreator(BaseEntity value) {
+        Map<String, AppUser> names = users.findAllByBusinessId(tenant.business().getId()).stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        user -> user.getEmail().toLowerCase(Locale.ROOT), user -> user, (left, right) -> left));
+        enrichCreator(value, names);
+    }
+
+    private static void enrichCreator(BaseEntity value, Map<String, AppUser> names) {
+        if (value.getCreatedBy() == null) return;
+        AppUser creator = names.get(value.getCreatedBy().toLowerCase(Locale.ROOT));
+        if (creator != null) {
+            value.setCreatorName(creator.getFullName());
+            value.setEmployeeId(creator.getId());
+        }
+    }
+
+    private void syncCustomerReminder(Customer customer) {
+        Reminder existing = reminders.findOneForUpdateByBusinessIdAndSourceCustomerId(
+                tenant.business().getId(), customer.getId()).orElse(null);
+        if (customer.getReServiceDate() == null) {
+            if (existing != null) reminders.delete(existing);
+            return;
+        }
+        Reminder reminder = existing == null ? new Reminder() : existing;
+        reminder.setBusiness(tenant.business());
+        reminder.setCustomerId(customer.getId());
+        reminder.setSourceCustomerId(customer.getId());
+        reminder.setAutoGenerated(true);
+        reminder.setTitle("Re-service " + customer.getName());
+        reminder.setDueDate(customer.getReServiceDate());
+        reminder.setStatus("PENDING");
+        reminder.setChannel("IN_APP");
+        reminder.setNotes(customerReminderNotes(customer));
+        reminder.setCreatedBy(existing == null ? tenant.email() : reminder.getCreatedBy());
+        reminder.setUpdatedBy(tenant.email());
+        boolean created = existing == null;
+        reminders.save(reminder);
+        audit(created ? "Created" : "Updated", reminder);
+    }
+
+    private void syncCustomerReServiceDate(Long customerId, LocalDate reServiceDate) {
+        Customer customer = get(Customer.class, customerId);
+        customer.setReServiceDate(reServiceDate);
+        customer.setUpdatedBy(tenant.email());
+        customers.save(customer);
+        syncCustomerReminder(customer);
+    }
+
+    private static String customerReminderNotes(Customer customer) {
+        return "Customer: " + customer.getName()
+                + " | Phone: " + (customer.getPhone() == null || customer.getPhone().isBlank() ? "not provided" : customer.getPhone())
+                + " | Email: " + (customer.getEmail() == null || customer.getEmail().isBlank() ? "not provided" : customer.getEmail())
+                + " | Re-service due: " + customer.getReServiceDate();
+    }
+
+    private void enrichReminder(Reminder reminder) {
+        customers.findByIdAndBusinessId(reminder.getCustomerId(), tenant.business().getId())
+                .ifPresent(customer -> {
+                    reminder.setCustomerName(customer.getName());
+                    reminder.setCustomerEmail(customer.getEmail());
+                    reminder.setCustomerPhone(customer.getPhone());
+                });
     }
 
     private void assignDocumentNumbers(Class<? extends BaseEntity> type, BaseEntity entity, boolean creating) {
@@ -687,6 +1017,14 @@ public class ResourceService {
 
     private static String normalizePrefix(String prefix, String fallback) {
         return prefix == null || prefix.isBlank() ? fallback : prefix.trim();
+    }
+
+    private static void applyNullableDate(Map<String, Object> body, String key,
+                                          java.util.function.Consumer<LocalDate> setter) {
+        if (!body.containsKey(key)) return;
+        Object value = body.remove(key);
+        setter.accept(value == null || value.toString().isBlank()
+                ? null : LocalDate.parse(value.toString().substring(0, 10)));
     }
 
     private void ensureCustomer(Long id) { if (id == null) throw bad("VALIDATION_ERROR", "customerId is required"); get(Customer.class, id); }

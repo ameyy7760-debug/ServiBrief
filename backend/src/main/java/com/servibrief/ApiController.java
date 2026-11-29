@@ -6,6 +6,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.*;
@@ -24,24 +26,40 @@ public class ApiController {
     private final Entitlements entitlements;
     private final ObjectProvider<ClientRegistrationRepository> googleRegistrations;
     private final String backendUrl;
+    private final SecurityAuditLogger securityAudit;
+    private final ReminderNotificationService reminderNotifications;
+    private final EmployeeAccountService employeeAccounts;
     public ApiController(ResourceService service, CurrentTenant tenant, AuthService authService,
                          ObjectProvider<ClientRegistrationRepository> googleRegistrations,
                          Entitlements entitlements,
+                         SecurityAuditLogger securityAudit,
+                         ReminderNotificationService reminderNotifications,
+                         EmployeeAccountService employeeAccounts,
                          @Value("${servibrief.backend-url:http://localhost:8080}") String backendUrl) {
         this.service = service; this.tenant = tenant; this.authService = authService;
         this.googleRegistrations = googleRegistrations; this.backendUrl = backendUrl;
         this.entitlements = entitlements;
+        this.securityAudit = securityAudit;
+        this.reminderNotifications = reminderNotifications;
+        this.employeeAccounts = employeeAccounts;
     }
 
     @PostMapping("/auth/login")
-    public Map<String, Object> login(@RequestBody LoginRequest request) {
+    public Map<String, Object> login(@RequestBody LoginRequest request,
+                                     HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         Authentication authentication = authService.authenticate(request.email(), request.password());
+        persistSession(authentication, httpRequest, httpResponse);
         return authService.principal(authService.currentUser(authentication));
     }
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Object> register(@RequestBody Map<String, Object> request) {
-        return authService.principal(authService.register(request));
+    public Map<String, Object> register(@RequestBody Map<String, Object> request,
+                                        HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+        AppUser user = authService.register(request);
+        Authentication authentication = authService.authenticate(user.getEmail(), String.valueOf(request.get("password")));
+        persistSession(authentication, httpRequest, httpResponse);
+        securityAudit.event("registration", "success", user.getEmail());
+        return authService.principal(user);
     }
     @GetMapping("/auth/google/config")
     public Map<String, Object> googleConfig() {
@@ -49,9 +67,27 @@ public class ApiController {
         return Map.of("enabled", enabled, "authorizationUrl",
                 backendUrl + "/oauth2/authorization/google");
     }
+    @GetMapping("/auth/google/profile")
+    public Map<String, Object> googleProfile(Authentication authentication) {
+        if (!(authentication.getPrincipal() instanceof org.springframework.security.oauth2.core.user.OAuth2User principal))
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "GOOGLE_AUTH_REQUIRED", "Google authentication is required");
+        Map<String, Object> profile = authService.googleProfile(principal.getAttributes());
+        securityAudit.event("oauth_profile", "success", "oauth2-user");
+        return profile;
+    }
+    @PostMapping("/auth/google/complete")
+    public Map<String, Object> completeGoogleProfile(Authentication authentication, @RequestBody Map<String, Object> body) {
+        if (!(authentication.getPrincipal() instanceof org.springframework.security.oauth2.core.user.OAuth2User principal))
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "GOOGLE_AUTH_REQUIRED", "Google authentication is required");
+        AppUser user = authService.completeGoogleRegistration(principal.getAttributes(), body);
+        securityAudit.event("oauth_registration", "success", user.getEmail());
+        return authService.principal(user);
+    }
     @PostMapping("/auth/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+        securityAudit.event("logout", "success",
+                authentication == null ? "unknown" : authentication.getName());
         new SecurityContextLogoutHandler().logout(request, response, authentication);
     }
     @GetMapping("/auth/me")
@@ -93,7 +129,7 @@ public class ApiController {
     @DeleteMapping("/service-reports/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteReport(@PathVariable Long id) { service.delete(ServiceReport.class,id); }
 
     @GetMapping("/invoices") public List<?> invoices() { return service.listInvoices(); }
-    @GetMapping("/invoices/{id}") public Object invoice(@PathVariable Long id) { return service.get(Invoice.class,id); }
+    @GetMapping("/invoices/{id}") public Object invoice(@PathVariable Long id) { return service.getInvoice(id); }
     @PostMapping("/invoices") @ResponseStatus(HttpStatus.CREATED) public Object createInvoice(@RequestBody Map<String,Object> b) { return service.create(Invoice.class,b); }
     @PutMapping("/invoices/{id}") public Object updateInvoice(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(Invoice.class,id,b); }
     @DeleteMapping("/invoices/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteInvoice(@PathVariable Long id) { service.delete(Invoice.class,id); }
@@ -122,11 +158,11 @@ public class ApiController {
     @PutMapping({"/recurring-plans/{id}","/maintenance-plans/{id}"}) public Object updateRecurringPlan(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(RecurringPlan.class,id,b); }
     @DeleteMapping({"/recurring-plans/{id}","/maintenance-plans/{id}"}) @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteRecurringPlan(@PathVariable Long id) { service.delete(RecurringPlan.class,id); }
 
-    @GetMapping({"/team-members","/team"}) public List<?> team() { return service.list(TeamMember.class); }
-    @GetMapping({"/team-members/{id}","/team/{id}"}) public Object teamMember(@PathVariable Long id) { return service.get(TeamMember.class,id); }
-    @PostMapping({"/team-members","/team"}) @ResponseStatus(HttpStatus.CREATED) public Object createTeamMember(@RequestBody Map<String,Object> b) { return service.create(TeamMember.class,b); }
-    @PutMapping({"/team-members/{id}","/team/{id}"}) public Object updateTeamMember(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(TeamMember.class,id,b); }
-    @DeleteMapping({"/team-members/{id}","/team/{id}"}) @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteTeamMember(@PathVariable Long id) { service.delete(TeamMember.class,id); }
+    @GetMapping({"/team-members","/team"}) public List<?> team() { return employeeAccounts.list(); }
+    @GetMapping({"/team-members/{id}","/team/{id}"}) public Object teamMember(@PathVariable Long id) { return employeeAccounts.get(id); }
+    @PostMapping({"/team-members","/team"}) @ResponseStatus(HttpStatus.CREATED) public Object createTeamMember(@RequestBody Map<String,Object> b) { return employeeAccounts.create(b); }
+    @PutMapping({"/team-members/{id}","/team/{id}"}) public Object updateTeamMember(@PathVariable Long id,@RequestBody Map<String,Object> b) { return employeeAccounts.update(id,b); }
+    @DeleteMapping({"/team-members/{id}","/team/{id}"}) @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteTeamMember(@PathVariable Long id) { employeeAccounts.deactivate(id); }
 
     @GetMapping({"/subscriptions/plans","/plans"}) public List<?> subscriptionPlans() { return service.list(SubscriptionPlan.class); }
     @GetMapping("/subscriptions/plans/{id}") public Object subscriptionPlan(@PathVariable Long id) { return service.get(SubscriptionPlan.class,id); }
@@ -147,13 +183,23 @@ public class ApiController {
         return service.updateSettings(body);
     }
 
-    @GetMapping("/branding") public List<?> branding() { return service.list(BrandingTemplate.class); }
-    @GetMapping("/branding/{id}") public Object brandingTemplate(@PathVariable Long id) { return service.get(BrandingTemplate.class,id); }
-    @PostMapping("/branding") @ResponseStatus(HttpStatus.CREATED) public Object createBranding(@RequestBody Map<String,Object> b) { return service.create(BrandingTemplate.class,b); }
-    @PutMapping("/branding/{id}") public Object updateBranding(@PathVariable Long id,@RequestBody Map<String,Object> b) { return service.update(BrandingTemplate.class,id,b); }
-    @DeleteMapping("/branding/{id}") @ResponseStatus(HttpStatus.NO_CONTENT) public void deleteBranding(@PathVariable Long id) { service.delete(BrandingTemplate.class,id); }
+    @GetMapping("/notifications") public List<ReminderNotification> notifications() {
+        return reminderNotifications.list();
+    }
+    @RequestMapping(path = "/notifications/{id}/read", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ReminderNotification readNotification(@PathVariable Long id) {
+        return reminderNotifications.markRead(id);
+    }
 
     @GetMapping("/activity") public List<?> activity() { entitlements.require("EMPLOYEE_ACTIVITY"); return service.list(ActivityEvent.class); }
+    @GetMapping("/activity/summary") public List<Map<String,Object>> activitySummary(
+            @RequestParam(required = false) String employeeEmail) {
+        return employeeAccounts.activitySummary(employeeEmail);
+    }
+    @GetMapping("/employee-activity") public List<Map<String,Object>> employeeActivity(
+            @RequestParam(required = false) String employeeEmail) {
+        return employeeAccounts.activitySummary(employeeEmail);
+    }
     @GetMapping("/reports") public Map<String,Object> reportAnalytics() { return service.reports(); }
     @GetMapping("/reports/company") public Map<String,Object> companyReports() { entitlements.require("COMPANY_REPORTS"); return service.reports(); }
 
@@ -162,6 +208,13 @@ public class ApiController {
                 "role",user.getRole(),"business",Map.of("id",user.getBusiness().getId(),
                         "name",user.getBusiness().getName(),"currency",user.getBusiness().getCurrency(),
                         "timezone",user.getBusiness().getTimezone()));
+    }
+    private static void persistSession(Authentication authentication, HttpServletRequest request,
+                                               HttpServletResponse response) {
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        new HttpSessionSecurityContextRepository().saveContext(context, request, response);
     }
     private record LoginRequest(String email, String password) {}
 }

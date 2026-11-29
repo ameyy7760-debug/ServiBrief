@@ -6,7 +6,8 @@ import Dashboard from './Dashboard'
 import { CustomerDetail, DocumentEditor } from './DetailPages'
 import LoginPage from './LoginPage'
 import SignupPage from './SignupPage'
-import { BrandingPage, CataloguePage, CustomersPage, DocumentsPage, EmployeeActivityPage, EmployeesPage, RecurringPage, RemindersPage, ReportsPage, SettingsPage, SubscriptionPage, TeamPage } from './Pages'
+import GoogleOnboardingPage from './GoogleOnboardingPage'
+import { CataloguePage, ContactSupportPage, CustomersPage, DocumentsPage, EmployeeActivityPage, EmployeesPage, RecurringPage, RemindersPage, ReportsPage, SettingsPage, SubscriptionPage, TeamPage } from './Pages'
 import { NotFoundPage } from './PlaceholderPages'
 import { Shell } from './Shell'
 import { api } from './api'
@@ -20,19 +21,28 @@ function ProtectedRoute() {
 
 function PlanProtectedRoute({ feature, children }: { feature: string; children: React.ReactNode }) {
   const [plan, setPlan] = useState<PlanName | null>(null)
+  const { user } = useAuth()
   useEffect(() => {
+    if (user?.role === 'EMPLOYEE') { setPlan('MAX'); return }
     api<{ plan?: string }>('/subscription').then((value) => setPlan(normalizePlan(value.plan))).catch(() => setPlan('FREE'))
-  }, [])
+  }, [user?.role])
   if (!plan) return <div className="grid min-h-[40vh] place-items-center"><Loader2 className="h-7 w-7 animate-spin text-brand-700" /></div>
   return canAccessPlanFeature(plan, feature) ? children : <Navigate to="/subscription" replace />
 }
 
+function AdminRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth()
+  return user?.role === 'EMPLOYEE' ? <Navigate to="/quotations" replace /> : children
+}
+
 export default function App() {
   return <Routes>
+    <Route path="/" element={<LoginPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/signup" element={<SignupPage />} />
+    <Route path="/google-onboarding" element={<GoogleOnboardingPage />} />
     <Route element={<ProtectedRoute />}>
-      <Route index element={<Dashboard />} />
+      <Route path="dashboard" element={<AdminRoute><Dashboard /></AdminRoute>} />
       <Route path="quotations" element={<DocumentsPage type="quotations" />} />
       <Route path="quotations/:id" element={<DocumentEditor type="quotations" />} />
       <Route path="invoices" element={<DocumentsPage type="invoices" />} />
@@ -44,14 +54,14 @@ export default function App() {
       <Route path="customers" element={<CustomersPage />} />
       <Route path="customers/:id" element={<CustomerDetail />} />
       <Route path="reminders" element={<RemindersPage />} />
-      <Route path="reports" element={<ReportsPage />} />
-      <Route path="branding" element={<BrandingPage />} />
-      <Route path="settings" element={<SettingsPage />} />
-      <Route path="employees" element={<PlanProtectedRoute feature="employees"><EmployeesPage /></PlanProtectedRoute>} />
-      <Route path="team" element={<PlanProtectedRoute feature="team"><TeamPage /></PlanProtectedRoute>} />
-      <Route path="activity" element={<PlanProtectedRoute feature="activity"><EmployeeActivityPage /></PlanProtectedRoute>} />
-      <Route path="company-reports" element={<PlanProtectedRoute feature="company-reports"><ReportsPage company /></PlanProtectedRoute>} />
-      <Route path="subscription" element={<SubscriptionPage />} />
+      <Route path="contact-support" element={<ContactSupportPage />} />
+      <Route path="reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
+      <Route path="settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
+      <Route path="employees" element={<AdminRoute><PlanProtectedRoute feature="employees"><EmployeesPage /></PlanProtectedRoute></AdminRoute>} />
+      <Route path="team" element={<AdminRoute><PlanProtectedRoute feature="team"><TeamPage /></PlanProtectedRoute></AdminRoute>} />
+      <Route path="activity" element={<AdminRoute><PlanProtectedRoute feature="activity"><EmployeeActivityPage /></PlanProtectedRoute></AdminRoute>} />
+      <Route path="company-reports" element={<AdminRoute><PlanProtectedRoute feature="company-reports"><ReportsPage company /></PlanProtectedRoute></AdminRoute>} />
+      <Route path="subscription" element={<AdminRoute><SubscriptionPage /></AdminRoute>} />
       <Route path="*" element={<NotFoundPage />} />
     </Route>
   </Routes>

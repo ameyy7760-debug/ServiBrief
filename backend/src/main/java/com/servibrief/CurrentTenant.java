@@ -24,6 +24,7 @@ public class CurrentTenant {
                 ? oauth.getAttribute("email").toString()
                 : auth.getName();
         return users.findByEmailIgnoreCase(identity)
+                .filter(AppUser::isActive)
                 .orElseThrow(() -> new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "User not found"));
     }
     public Business business() { return user().getBusiness(); }

@@ -1,6 +1,6 @@
 # ServiBrief REST API
 
-The application API uses `/api/v1` and requires HTTP Basic authentication for business endpoints. The local development account is `admin@servibrief.com` / `password`.
+The application API uses `/api/v1` and requires HTTP Basic authentication for business endpoints. No public demo account is provided; local accounts are created through registration or an explicitly enabled `demo` profile with externally supplied credentials.
 
 ## Core routes
 
@@ -21,8 +21,18 @@ The application API uses `/api/v1` and requires HTTP Basic authentication for bu
 | GET/POST | `/payments` | List or record payments |
 | GET/POST | `/equipment` | List or register equipment |
 | GET/POST | `/reminders` | List or create re-service reminders |
+| GET | `/notifications` | List durable in-app reminder notifications, newest first |
+| PUT/PATCH | `/notifications/{id}/read` | Mark one tenant-owned notification as read |
 | GET/POST | `/recurring-plans` | List or create recurring plans |
-| GET/POST | `/team` | List or invite team members |
+| GET/POST | `/team` | List or create employee accounts (password required on create) |
+| PUT/DELETE | `/team/{id}` | Update/reset an employee password or deactivate access |
+| GET | `/activity/summary?employeeEmail=` | Admin-only tenant-scoped employee action summary |
 | GET | `/subscription` | Current plan, usage, and available plans |
 
 All collection responses are tenant-scoped by the authenticated business membership. Resource mutations update actor and audit fields server-side; clients cannot select another business by supplying an identifier.
+
+Employee creation/update never returns password material. Employees authenticate through `/auth/login` and are server-side restricted to records they created: customers, quotations, invoices/payments, recurring plans, and reminders. Reminders for an employee-owned customer are also visible and editable. Catalogue entries are shared for reading and creation, but an employee may update or delete only entries they created. Direct access, conversion, payment recording, customer detail, and reference changes are checked against this ownership scope; inaccessible IDs return 404. Owner/admin-only routes include dashboard, team, reports/activity, settings, and subscriptions.
+
+`BaseEntity.createdBy` is assigned server-side only on initial persistence and is immutable. Updates assign `updatedBy` to the current actor without changing the creator. Resource responses expose `createdBy`, `updatedBy`, `employeeEmail`, `creatorName`, and `employeeId` for administrator attribution. Admin list pages show the creator. `/activity/summary` and `/employee-activity` are owner/admin-only, tenant-scoped summaries with exact per-employee counts for customers, quotations, invoices, catalogue items, recurring plans, and reminders, plus action records.
+
+Creating or updating a customer with `reServiceDate` creates or updates one generated in-app re-service reminder. Clearing the date removes only that generated reminder. Reminder responses include transient `customerName`, `customerEmail`, and `customerPhone` fields. Notification generation runs daily at the configured application schedule for exact 10-, 5-, 3-, and 1-day offsets and is idempotent.

@@ -1,13 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, clearCredentials, getMe, login as loginRequest, registerAccount, saveCredentials } from './api'
+import { api, clearCredentials, getMe, login as loginRequest, registerAccount } from './api'
 import type { User } from './types'
 
 type AuthContextValue = {
   user: User | null
   checking: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<User>
   register: (values: Record<string, string>) => Promise<void>
-  logout: () => void
+  refresh: () => Promise<void>
+  logout: () => Promise<void>
 }
 const AuthContext = createContext<AuthContextValue | null>(null)
 
@@ -16,24 +17,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [checking, setChecking] = useState(true)
 
   useEffect(() => {
+    clearCredentials()
     getMe().then(setUser).catch(() => setUser(null)).finally(() => setChecking(false))
   }, [])
 
   const login = async (email: string, password: string) => {
     const response = await loginRequest(email, password)
-    saveCredentials(email, password)
     setUser(response)
+    return response
   }
   const register = async (values: Record<string, string>) => {
     const response = await registerAccount(values)
     setUser(response)
   }
-  const logout = () => {
-    clearCredentials()
-    setUser(null)
-    void api('/auth/logout', { method: 'POST' }).catch(() => undefined)
+  const refresh = async () => setUser(await getMe())
+  const logout = async () => {
+    try {
+      await api('/auth/logout', { method: 'POST' })
+    } catch {
+      // Local credentials must still be cleared if server-side invalidation is unavailable.
+    } finally {
+      clearCredentials()
+      setUser(null)
+    }
   }
-  return <AuthContext.Provider value={{ user, checking, login, register, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, checking, login, register, refresh, logout }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

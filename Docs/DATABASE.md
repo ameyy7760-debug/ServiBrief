@@ -138,6 +138,8 @@ A customer merge must preserve historical document references and audit history.
 - A reminder references a customer and may reference equipment, service, completed job, or maintenance plan.
 - Reminder schedule and delivery events must be recorded to prevent duplicate sends and retain history.
 - A reminder is not proof of customer acceptance or a confirmed booking.
+- `customers.re_service_date` drives one idempotent generated reminder (`reminders.auto_generated` and `source_customer_id`). Manual reminders remain independent.
+- `reminder_notifications` stores tenant, reminder, customer, trigger date, days-before offset, title/message, and read state. Unique `(business_id, reminder_id, days_before, scheduled_for)` prevents duplicate in-app delivery.
 
 ### Recurring service plans
 

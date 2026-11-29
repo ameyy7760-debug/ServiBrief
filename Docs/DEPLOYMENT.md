@@ -22,6 +22,7 @@ cd ..
 Start SQL Server and create the application database:
 
 ```powershell
+$env:MSSQL_SA_PASSWORD = "<strong-local-only-secret>"
 .\init-mssql.ps1
 ```
 
@@ -31,8 +32,8 @@ Start the API with:
 cd backend
 $env:SPRING_PROFILES_ACTIVE = "mssql"
 $env:SPRING_DATASOURCE_URL = "jdbc:sqlserver://localhost:1433;databaseName=servibrief;encrypt=true;trustServerCertificate=true"
-$env:SPRING_DATASOURCE_USERNAME = "sa"
-$env:SPRING_DATASOURCE_PASSWORD = "ServiBrief!2026"
+$env:SPRING_DATASOURCE_USERNAME = "<database-user>"
+$env:SPRING_DATASOURCE_PASSWORD = "<database-password>"
 mvn spring-boot:run
 ```
 
@@ -44,7 +45,7 @@ At minimum, configure:
 
 - `SERVIBRIEF_ALLOWED_ORIGIN` with the exact frontend HTTPS origin
 - `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD`
-- managed secret storage for demo credentials, SMTP, object storage, and future billing integrations
+- managed secret storage for database, OAuth, SMTP, object storage, and future billing integrations
 - TLS termination, database backups, private object storage, email delivery monitoring, and structured logs
 
-The checked-in demo account is for local development only and must be disabled or replaced before a production deployment.
+Demo seeding is disabled unless the `demo` profile and `SERVIBRIEF_DEMO_ENABLED=true` are explicitly enabled with externally supplied credentials. Never enable it in production.

@@ -30,6 +30,10 @@ Required:
 Recommended implementation controls:
 - Use Spring Security and a vetted password-hashing algorithm such as Argon2id or BCrypt with an appropriately configured work factor.
 - Never store or log plaintext passwords.
+- The browser uses the server-managed session cookie for application requests after login; passwords
+  are not persisted in `localStorage` or `sessionStorage`.
+- Session cookies are HttpOnly and SameSite=Lax. Production deployments must set
+  `SERVIBRIEF_COOKIE_SECURE=true` behind HTTPS.
 - Use short-lived access credentials and securely managed refresh/session mechanisms.
 - If browser cookies are used, set `Secure`, `HttpOnly`, and appropriate `SameSite` attributes; implement CSRF protection for cookie-authenticated state-changing requests.
 - Rate-limit login, password reset, verification, and invitation endpoints.
@@ -48,6 +52,10 @@ Recommended implementation controls:
 
 Recommended implementation controls:
 - Resolve the authenticated user's active business membership server-side.
+- Employee route authorization is enforced by Spring Security: only quotations, invoices/payments,
+  service catalogue, recurring services, customers, reminders/notifications, and authentication
+  context are permitted. Dashboard, employee management, settings, subscriptions, reports, and
+  activity endpoints require OWNER or ADMIN.
 - Scope every business query by the authorized `business_id`.
 - Verify ownership before reading, updating, deleting, exporting, or generating a link for a record.
 - Use centralized authorization services or method-level policies; avoid scattered ad hoc checks.
@@ -62,6 +70,10 @@ Recommended implementation controls:
 - Employee access must be revocable.
 - Deactivated employees lose application access immediately.
 - Their historical records remain part of the business and visible to authorized administrators.
+- Employee passwords are BCrypt-hashed, minimum eight characters, never serialized, and may be
+  reset by an owner/admin. Existing TeamMember rows can be assigned an account explicitly.
+- Team member and AppUser active flags are synchronized. Inactive principals are rejected even when
+  an already-issued session presents authentication.
 - Reassignment must preserve original creator and assignment history.
 - Employee permissions must be checked by the backend for each operation.
 
@@ -92,9 +104,11 @@ Required:
 
 Recommended implementation controls:
 - Store secrets in a managed secret store or protected deployment environment, never in source control.
+- Keep `.env` and provider credential exports ignored; commit placeholders only in `.env.example`.
 - Rotate provider credentials and signing keys according to a documented policy.
 - Encrypt sensitive backups and restrict backup access.
 - Minimize sensitive data in logs and analytics.
+- Security audit events must use safe event/outcome/request identifiers and must never include passwords, OAuth codes/tokens, cookies, or secret values.
 - Use TLS for database and provider connections where supported.
 - Apply least privilege to database, storage, email, and deployment identities.
 - Separate development, staging, and production credentials and data.

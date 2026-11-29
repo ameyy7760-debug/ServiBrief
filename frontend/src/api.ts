@@ -2,7 +2,7 @@ import type { Entity, User } from './types'
 
 const rawBase = import.meta.env.VITE_API_URL || '/api/v1'
 export const API_BASE = rawBase.replace(/\/$/, '')
-const AUTH_KEY = 'servibrief.basic-auth'
+const LEGACY_AUTH_KEY = 'servibrief.basic-auth'
 
 export class ApiError extends Error {
   status: number
@@ -12,29 +12,13 @@ export class ApiError extends Error {
   }
 }
 
-export function getStoredCredentials() {
-  const value = localStorage.getItem(AUTH_KEY)
-  if (!value) return null
-  try {
-    return JSON.parse(value) as { email: string; password: string }
-  } catch {
-    return null
-  }
-}
-
-export function saveCredentials(email: string, password: string) {
-  localStorage.setItem(AUTH_KEY, JSON.stringify({ email, password }))
-}
-
 export function clearCredentials() {
-  localStorage.removeItem(AUTH_KEY)
+  localStorage.removeItem(LEGACY_AUTH_KEY)
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const credentials = getStoredCredentials()
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json')
-  if (credentials) headers.set('Authorization', `Basic ${btoa(`${credentials.email}:${credentials.password}`)}`)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
 
   let response: Response
@@ -59,17 +43,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 export async function login(email: string, password: string): Promise<User> {
-  saveCredentials(email, password)
-  try {
-    const response = await api<{ user?: User } & User>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    })
-    return (response.user || response) as User
-  } catch (error) {
-    clearCredentials()
-    throw error
-  }
+  const response = await api<{ user?: User } & User>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+  return (response.user || response) as User
 }
 
 export async function registerAccount(values: Record<string, string>): Promise<User> {
@@ -77,7 +55,6 @@ export async function registerAccount(values: Record<string, string>): Promise<U
     method: 'POST',
     body: JSON.stringify(values),
   })
-  saveCredentials(values.email, values.password)
   return response
 }
 

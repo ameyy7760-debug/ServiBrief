@@ -99,11 +99,14 @@ Exercise complete user journeys through the browser and API:
 - Recurring plan visits do not duplicate reminders for the same event.
 
 ### Max employee management
-- Employee receives invitation and activates their own account.
-- Employee sees only permitted customers and jobs.
+- Owner creates an employee with an explicit password and the employee signs in individually.
+- Employee sees only the permitted quotations, invoices, catalogue, recurring, customer, reminder, and support navigation.
+- Employee attempts against dashboard/team/settings/subscription/report/activity return 403.
+- Employee record writes retain the employee email and appear in the admin activity summary.
 - Administrator can view all business records.
 - Assignment and reassignment preserve history.
 - Deactivated employee loses access immediately.
+- Password reset invalidates old credentials; deactivation denies both new login and an existing session.
 - Employee's historical records remain available to authorized administrators.
 - Permission changes are audited.
 - Seat count and additional-seat billing rules are enforced.
@@ -207,3 +210,9 @@ Block release for failing critical tests, tenant isolation failures, broken migr
 - [ ] Backup restore has been tested.
 - [ ] Monitoring and alerts are configured.
 - [ ] Rollback/recovery steps are documented.
+# Reminder and onboarding verification
+
+- Verify customer re-service date creation, idempotent edits, due-date changes, and clearing without deleting manual reminders.
+- Verify exact-once 10/5/3/1-day notification creation, skipped offset days, disabled business reminder settings, tenant isolation, and read state.
+- Verify Google onboarding displays saved confirmation and logs out only after “Proceed to login”; no onboarding password is written to browser storage.
+- Scheduler date tests use an explicit date. Production uses the business timezone when valid, then the configured application timezone (`servibrief.timezone`, default `Asia/Kolkata`).

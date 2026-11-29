@@ -7,6 +7,7 @@ import static com.servibrief.TenantEntities.BaseEntity;
 import static com.servibrief.TenantEntities.RecurringPlan;
 import static com.servibrief.TenantEntities.ServiceReport;
 import static com.servibrief.TenantEntities.TeamMember;
+import static com.servibrief.TenantEntities.AppUser;
 
 @Service
 public class Entitlements {
@@ -26,6 +27,13 @@ public class Entitlements {
     }
 
     public void require(String feature) {
+        if ("EMPLOYEES".equals(feature) || "TEAM_MANAGEMENT".equals(feature)
+                || "EMPLOYEE_ACTIVITY".equals(feature) || "COMPANY_REPORTS".equals(feature)) {
+            AppUser user = tenant.user();
+            if (!"OWNER".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole()))
+                throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "This role cannot access the requested resource");
+        }
         String plan = currentPlan();
         boolean allowed = switch (feature) {
             case "SERVICE_REPORTS" -> rank(plan) >= rank("STARTER");
@@ -35,6 +43,10 @@ public class Entitlements {
         };
         if (!allowed) throw new ApiException(HttpStatus.FORBIDDEN, "PLAN_REQUIRED",
                 feature.replace('_', ' ').toLowerCase() + " is not included in the " + plan + " plan");
+    }
+
+    public boolean isEmployee() {
+        return "EMPLOYEE".equalsIgnoreCase(tenant.user().getRole());
     }
 
     public void requireResource(Class<? extends BaseEntity> type) {

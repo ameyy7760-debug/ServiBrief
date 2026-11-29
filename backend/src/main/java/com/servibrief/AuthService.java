@@ -2,6 +2,7 @@ package com.servibrief;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -24,10 +25,12 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final CurrentTenant tenant;
+    private final SecurityAuditLogger audit;
 
     public AuthService(UserRepository users, BusinessRepository businesses, BusinessSettingsRepository settings,
                        SubscriptionRepository subscriptions, PasswordEncoder passwordEncoder,
-                       AuthenticationManager authenticationManager, CurrentTenant tenant) {
+                       AuthenticationManager authenticationManager, CurrentTenant tenant,
+                       SecurityAuditLogger audit) {
         this.users = users;
         this.businesses = businesses;
         this.settings = settings;
@@ -35,10 +38,20 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.tenant = tenant;
+        this.audit = audit;
     }
 
     public Authentication authenticate(String email, String password) {
-        return authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(email.trim().toLowerCase(), password));
+        String normalizedEmail = email == null ? "unknown" : email.trim().toLowerCase();
+        try {
+            Authentication authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, password));
+            audit.event("login", "success", normalizedEmail);
+            return authentication;
+        } catch (AuthenticationException ex) {
+            audit.event("login", "failure", normalizedEmail);
+            throw ex;
+        }
     }
 
     @Transactional
@@ -76,31 +89,47 @@ public class AuthService {
         return users.save(user);
     }
 
-    public AppUser googleUser(Map<String, Object> attributes) {
+    public java.util.Optional<AppUser> googleUser(Map<String, Object> attributes) {
         String email = required(attributes, "email", "Google email").trim().toLowerCase();
-        return users.findByEmailIgnoreCase(email).orElseGet(() -> registerGoogleUser(email,
-                defaultString(attributes, "name", email.substring(0, email.indexOf('@')))));
+        return users.findByEmailIgnoreCase(email).flatMap(user -> {
+            if (!user.isActive())
+                throw inactiveOAuthUser();
+            return java.util.Optional.of(user);
+        });
     }
 
     @Transactional
-    AppUser registerGoogleUser(String email, String name) {
-        if (!users.findByEmailIgnoreCase(email).isPresent()) {
-            Business business = new Business();
-            business.setName(name + "'s Service Business");
-            business.setEmail(email);
-            businesses.save(business);
-            createBusinessSettings(business, name, email);
-            createFreeSubscription(business, email);
+    public AppUser completeGoogleRegistration(Map<String, Object> attributes, Map<String, Object> payload) {
+        String email = required(attributes, "email", "Google email").trim().toLowerCase();
+        String googleName = defaultString(attributes, "name", email.substring(0, email.indexOf('@')));
+        String name = defaultString(payload, "fullName", googleName);
+        final String registrationName = name.trim();
+        String password = required(payload, "password", "Password");
+        String mobile = required(payload, "mobile", "Mobile number");
+        if (password.length() < 8)
+            throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "VALIDATION_ERROR",
+                    "Password must contain at least 8 characters.");
+        java.util.Optional<AppUser> existing = users.findByEmailIgnoreCase(email);
+        if (existing.isPresent() && !existing.get().isActive()) throw inactiveOAuthUser();
+        return existing.orElseGet(() -> {
+            Map<String, Object> registration = new java.util.HashMap<>(payload);
+            registration.put("fullName", registrationName);
+            registration.put("businessName", registrationName + "'s Service Business");
+            registration.put("email", email);
+            registration.put("mobile", mobile);
+            registration.put("password", password);
+            return register(registration);
+        });
+    }
 
-            AppUser user = new AppUser();
-            user.setFullName(name);
-            user.setEmail(email);
-            user.setPasswordHash(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
-            user.setRole("OWNER");
-            user.setBusiness(business);
-            return users.save(user);
-        }
-        return users.findByEmailIgnoreCase(email).orElseThrow();
+    public Map<String, Object> googleProfile(Map<String, Object> attributes) {
+        String email = required(attributes, "email", "Google email").trim().toLowerCase();
+        java.util.Optional<AppUser> existing = users.findByEmailIgnoreCase(email);
+        if (existing.isPresent() && !existing.get().isActive()) throw inactiveOAuthUser();
+        return Map.of("fullName", defaultString(attributes, "name",
+                        email.substring(0, email.indexOf('@'))),
+                "email", email,
+                "existing", existing.isPresent());
     }
 
     public Map<String, Object> principal(AppUser user) {
@@ -136,6 +165,11 @@ public class AuthService {
 
     public AppUser currentUser(Authentication authentication) {
         return tenant.user(authentication);
+    }
+
+    private static ApiException inactiveOAuthUser() {
+        return new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "ACCOUNT_INACTIVE",
+                "This account is inactive");
     }
 
     private static String required(Map<String, Object> values, String key, String label) {

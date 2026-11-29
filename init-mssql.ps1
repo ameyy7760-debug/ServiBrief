@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $password = $env:MSSQL_SA_PASSWORD
 if ([string]::IsNullOrWhiteSpace($password)) {
-    $password = "ServiBrief!2026"
+    throw "Set a strong MSSQL_SA_PASSWORD environment variable before starting SQL Server."
 }
 
 docker compose up -d mssql

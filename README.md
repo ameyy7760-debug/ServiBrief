@@ -31,12 +31,20 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. The local demo account is:
+Open `http://localhost:5173` and register a local account. Demo data is disabled by default.
+The packaged Vite development and preview scripts bind to `127.0.0.1`; override the host
+explicitly on the command line only when a trusted, external development connection is required.
 
-- Email: `admin@servibrief.com`
-- Password: `password`
+For an opt-in local demo, supply non-production credentials through environment variables:
 
-The development profile uses file-backed H2 at `./data/servibrief`. Microsoft SQL Server is used by setting `SPRING_PROFILES_ACTIVE=mssql` and the `SPRING_DATASOURCE_*` variables.
+```powershell
+$env:SPRING_PROFILES_ACTIVE = "demo"
+$env:SERVIBRIEF_DEMO_ENABLED = "true"
+$env:SERVIBRIEF_DEMO_EMAIL = "<local-demo-email>"
+$env:SERVIBRIEF_DEMO_PASSWORD = "<strong-local-demo-password>"
+```
+
+The development profile uses file-backed H2 at `./data/servibrief`. Microsoft SQL Server is used by setting `SPRING_PROFILES_ACTIVE=mssql` and externally supplied `SPRING_DATASOURCE_*` variables. Copy `.env.example` to `.env` only for local use; never commit `.env` or OAuth secret files.
 
 ## Google sign-in
 

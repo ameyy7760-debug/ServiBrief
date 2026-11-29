@@ -4,5 +4,8 @@ backend/target/
 backend/data/
 .env
 .env.*
+!.env.example
+Google_oauth.txt
+Google_oauth*.txt
 *.log
 .DS_Store

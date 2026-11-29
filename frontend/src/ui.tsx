@@ -1,6 +1,7 @@
 import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { AlertCircle, Check, ChevronDown, Inbox, Loader2, X } from 'lucide-react'
 import type { Entity, Status } from './types'
+import { formatMoney } from './decimal'
 
 export function Button({ children, variant = 'primary', loading, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean }) {
   const variants = {
@@ -10,6 +11,13 @@ export function Button({ children, variant = 'primary', loading, className = '',
     danger: 'bg-red-600 text-white hover:bg-red-700',
   }
   return <button className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${className}`} disabled={loading || props.disabled} {...props}>{loading && <Loader2 className="h-4 w-4 animate-spin" />}{children}</button>
+}
+
+export function GoogleButton({ loading, onClick }: { loading?: boolean; onClick: () => void }) {
+  return <button type="button" onClick={onClick} disabled={loading} className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-slate-300 bg-white px-6 text-base font-medium text-[#3c4043] shadow-sm transition hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60">
+    {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <svg aria-hidden="true" viewBox="0 0 48 48" className="h-6 w-6"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.18 5.48-4.64 7.17l7.73 6c4.51-4.18 6.95-10.36 6.95-17.64Z"/><path fill="#FBBC05" d="M10.53 28.59A14.41 14.41 0 0 1 9.77 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.86 23.86 0 0 0 0 24c0 3.88.93 7.55 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.81l-7.73-6C29.9 37.71 27.08 38.5 24 38.5c-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>}
+    <span>Continue with Google</span>
+  </button>
 }
 
 export function IconButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -74,7 +82,7 @@ export function PageHeading({ eyebrow, title, subtitle, action }: { eyebrow?: st
   return <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div>{eyebrow && <p className="mb-1 text-xs font-bold uppercase tracking-widest text-mint">{eyebrow}</p>}<h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">{title}</h1><p className="mt-1 text-sm text-muted">{subtitle}</p></div>{action}</div>
 }
 
-export const money = (value?: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(Number(value) || 0)
+export const money = (value?: string | number, currency = 'USD') => formatMoney(value, currency)
 export const date = (value?: string) => value ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) : '—'
 export const entityName = (item: Entity) => String(item.name || item.title || item.customerName || item.customer?.name || item.number || 'Untitled')
 export function Toast({ message, onClose }: { message: string; onClose: () => void }) {

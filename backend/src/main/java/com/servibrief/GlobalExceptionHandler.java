@@ -1,7 +1,9 @@
 package com.servibrief;
 
 import jakarta.validation.ConstraintViolationException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,8 +24,18 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private final SecurityAuditLogger securityAudit;
+    public GlobalExceptionHandler(SecurityAuditLogger securityAudit) {
+        this.securityAudit = securityAudit;
+    }
     @ExceptionHandler(ApiException.class)
-    ResponseEntity<Map<String,Object>> api(ApiException ex) {
+    ResponseEntity<Map<String,Object>> api(ApiException ex, HttpServletRequest request) {
+        if (request.getRequestURI().contains("/auth/register"))
+            securityAudit.event("registration", "failure", "redacted");
+        else if (request.getRequestURI().contains("/auth/google/complete"))
+            securityAudit.event("oauth_registration", "failure", "oauth2-user");
+        else if (request.getRequestURI().contains("/auth/google/profile"))
+            securityAudit.event("oauth_profile", "failure", "oauth2-user");
         return error(ex.status(), ex.code(), ex.getMessage(), null);
     }
     @ExceptionHandler(ConstraintViolationException.class)
@@ -44,11 +56,16 @@ public class GlobalExceptionHandler {
     }
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<Map<String,Object>> auth(AuthenticationException ex) {
+        securityAudit.event("authentication", "failure", "redacted");
         return error(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Email or password is incorrect", null);
     }
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Map<String,Object>> integrity(DataIntegrityViolationException ex) {
         return error(HttpStatus.CONFLICT, "DATA_CONFLICT", "The request conflicts with existing data", null);
+    }
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    ResponseEntity<Map<String,Object>> lockConflict(PessimisticLockingFailureException ex) {
+        return error(HttpStatus.CONFLICT, "CONCURRENT_UPDATE", "The record was changed concurrently; retry the request", null);
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String,Object>> unexpected(Exception ex) {
