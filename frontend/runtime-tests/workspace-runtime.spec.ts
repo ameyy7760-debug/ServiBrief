@@ -7,6 +7,7 @@ test('dashboard, customer re-service persistence, catalogue, reminders, settings
 
   const letterheadName = unique('Runtime Letterhead')
   await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByLabel('Business name')).not.toHaveValue('')
   await page.getByLabel('Business name').fill(letterheadName)
   await page.getByLabel('Owner / provider name').fill('Runtime Provider')
   await page.getByLabel('Business email').fill(`${unique('letterhead')}@example.com`)
@@ -14,7 +15,10 @@ test('dashboard, customer re-service persistence, catalogue, reminders, settings
   await page.getByLabel('Website').fill('https://runtime.example.test')
   await page.getByLabel('Tax registration number').fill('RV-TAX-2026')
   await page.getByLabel('Business address').fill('101 Runtime Avenue\nValidation City')
+  const savedSettings = page.waitForResponse(response =>
+    response.url().includes('/api/v1/settings') && response.request().method() === 'PUT')
   await page.getByRole('button', { name: 'Save changes' }).click()
+  expect((await savedSettings).ok()).toBeTruthy()
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
   for (const path of ['/quotations/new', '/invoices/new']) {
     await page.goto(path)

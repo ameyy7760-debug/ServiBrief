@@ -30,6 +30,8 @@ test('employee login exposes only allowed navigation and attributed admin activi
     'Reports & Analytics', 'Settings', 'Company Reports']) {
     await expect(page.getByRole('link', { name: label, exact: true })).toHaveCount(0)
   }
+  await page.goto('/employees')
+  await expect(page).toHaveURL(/\/(customers|quotations)$/)
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/\/quotations$/)
   await page.goto('/recurring')
@@ -42,10 +44,12 @@ test('employee login exposes only allowed navigation and attributed admin activi
   await page.getByRole('button', { name: 'Save customer' }).click()
   await expect(page.getByText('Employee UI customer')).toBeVisible()
 
+  await request.post('http://localhost:8081/api/v1/auth/logout')
   await page.goto('/login')
   await page.getByLabel('Email address').fill(owner.email)
   await page.locator('input[type="password"]').fill(owner.password)
   await page.getByRole('button', { name: 'Sign in to ServiBrief' }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
   await page.goto('/activity')
   await expect(page.getByText('Runtime Employee', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(email, { exact: true }).first()).toBeVisible()

@@ -46,6 +46,14 @@ $env:SERVIBRIEF_DEMO_PASSWORD = "<strong-local-demo-password>"
 
 The development profile uses file-backed H2 at `./data/servibrief`. Microsoft SQL Server is used by setting `SPRING_PROFILES_ACTIVE=mssql` and externally supplied `SPRING_DATASOURCE_*` variables. Copy `.env.example` to `.env` only for local use; never commit `.env` or OAuth secret files.
 
+## Password-reset email
+
+Forgot/reset password is public and works for active OWNER, ADMIN, and EMPLOYEE accounts.
+Set `RESEND_API_KEY`, `SERVIBRIEF_SUPPORT_EMAIL`, and the public HTTPS
+`SERVIBRIEF_FRONTEND_URL` in the protected runtime environment. The ServiBrief domain
+and sender must be verified in Resend; local automated tests use a fake sender and never
+contact the provider. See [deployment guidance](Docs/DEPLOYMENT.md).
+
 ## Google sign-in
 
 To enable **Continue with Google**, create a Google OAuth 2.0 Web client and register this local redirect URI:
@@ -72,3 +80,4 @@ npm run build
 - [Design system](Docs/DESIGN_SYSTEM.md)
 - [Security](Docs/SECURITY.md)
 - [Testing](Docs/TESTING.md)
+- [Cloudflare production runbook](Docs/CLOUDFLARE_PRODUCTION_RUNBOOK.md)

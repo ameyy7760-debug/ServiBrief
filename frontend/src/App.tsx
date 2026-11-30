@@ -7,7 +7,8 @@ import { CustomerDetail, DocumentEditor } from './DetailPages'
 import LoginPage from './LoginPage'
 import SignupPage from './SignupPage'
 import GoogleOnboardingPage from './GoogleOnboardingPage'
-import { CataloguePage, ContactSupportPage, CustomersPage, DocumentsPage, EmployeeActivityPage, EmployeesPage, RecurringPage, RemindersPage, ReportsPage, SettingsPage, SubscriptionPage, TeamPage } from './Pages'
+import { ForgotPasswordPage, ResetPasswordPage } from './PasswordResetPages'
+import { CataloguePage, ContactSupportPage, CustomersPage, DocumentsPage, EmployeeActivityPage, RecurringPage, RemindersPage, ReportsPage, SettingsPage, SubscriptionPage, TeamPage } from './Pages'
 import { NotFoundPage } from './PlaceholderPages'
 import { Shell } from './Shell'
 import { api } from './api'
@@ -40,6 +41,8 @@ export default function App() {
     <Route path="/" element={<LoginPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/signup" element={<SignupPage />} />
+    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+    <Route path="/reset-password" element={<ResetPasswordPage />} />
     <Route path="/google-onboarding" element={<GoogleOnboardingPage />} />
     <Route element={<ProtectedRoute />}>
       <Route path="dashboard" element={<AdminRoute><Dashboard /></AdminRoute>} />
@@ -57,7 +60,7 @@ export default function App() {
       <Route path="contact-support" element={<ContactSupportPage />} />
       <Route path="reports" element={<AdminRoute><ReportsPage /></AdminRoute>} />
       <Route path="settings" element={<AdminRoute><SettingsPage /></AdminRoute>} />
-      <Route path="employees" element={<AdminRoute><PlanProtectedRoute feature="employees"><EmployeesPage /></PlanProtectedRoute></AdminRoute>} />
+      <Route path="employees" element={<Navigate to="/team" replace />} />
       <Route path="team" element={<AdminRoute><PlanProtectedRoute feature="team"><TeamPage /></PlanProtectedRoute></AdminRoute>} />
       <Route path="activity" element={<AdminRoute><PlanProtectedRoute feature="activity"><EmployeeActivityPage /></PlanProtectedRoute></AdminRoute>} />
       <Route path="company-reports" element={<AdminRoute><PlanProtectedRoute feature="company-reports"><ReportsPage company /></PlanProtectedRoute></AdminRoute>} />

@@ -60,6 +60,16 @@ export async function registerAccount(values: Record<string, string>): Promise<U
 
 export const googleConfig = () =>
   api<{ enabled: boolean; authorizationUrl: string }>('/auth/google/config')
+export const forgotPassword = (email: string) =>
+  api<{ message: string }>('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
+export const resetPassword = (token: string, newPassword: string, confirmPassword: string) =>
+  api<void>('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, newPassword, confirmPassword }),
+  })
 
 export const getMe = () => api<User>('/auth/me')
 export const list = async (resource: string): Promise<Entity[]> => {

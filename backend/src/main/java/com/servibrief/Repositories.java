@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import static com.servibrief.TenantEntities.*;
@@ -20,6 +21,15 @@ import static com.servibrief.TenantEntities.*;
     @EntityGraph(attributePaths = "business")
     Optional<AppUser> findByEmailIgnoreCase(String email);
     List<AppUser> findAllByBusinessId(Long businessId);
+}
+@Repository interface PasswordResetTokenRepository extends JpaRepository<PasswordResetToken, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<PasswordResetToken> findByTokenHash(String tokenHash);
+
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update PasswordResetToken token set token.usedAt = :usedAt " +
+            "where token.user.id = :userId and token.usedAt is null")
+    int revokeUnusedByUser(@Param("userId") Long userId, @Param("usedAt") Instant usedAt);
 }
 @NoRepositoryBean
 interface TenantRepository<T extends TenantEntities.BaseEntity> extends JpaRepository<T, Long> {

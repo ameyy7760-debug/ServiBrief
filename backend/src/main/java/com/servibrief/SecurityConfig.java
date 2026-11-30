@@ -78,7 +78,8 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/register",
-                                "/api/v1/auth/google/config", "/actuator/health",
+                                "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password",
+                                "/api/v1/auth/google/config", "/actuator/health", "/actuator/health/**",
                                 "/oauth2/**", "/login/oauth2/**").permitAll()
                         .requestMatchers("/api/v1/auth/google/profile", "/api/v1/auth/google/complete",
                                 "/api/v1/auth/logout", "/api/v1/auth/me").authenticated()

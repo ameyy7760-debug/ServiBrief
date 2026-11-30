@@ -183,31 +183,8 @@ export function SettingsPage() {
   </>
 }
 
-export function EmployeesPage() {
-  return <DataListPage config={{
-    resource: 'team', singular: 'Employee', title: 'Employees',
-    subtitle: 'Give your team secure access while keeping business ownership clear.', deactivate: true,
-    columns: [{ key: 'name', label: 'Employee' }, { key: 'email', label: 'Email' }, { key: 'role', label: 'Role' }, { key: 'jobTitle', label: 'Job title' }, { key: 'employeeEmail', label: 'Record owner' }, { key: 'status', label: 'Status' }, { key: 'createdAt', label: 'Joined' }],
-    fields: [
-      { name: 'name', label: 'Full name', required: true }, { name: 'email', label: 'Email address', type: 'email', required: true },
-      { name: 'role', label: 'Job role', type: 'select', options: ['Manager', 'Employee', 'Technician'] },
-      { name: 'jobTitle', label: 'Job title' }, { name: 'mobile', label: 'Mobile number', type: 'tel' },
-      { name: 'status', label: 'Account status', type: 'select', options: ['Active', 'Inactive'] },
-      { name: 'password', label: 'Password (required for new employee)', type: 'password', required: true, minLength: 8 },
-      { name: 'confirmPassword', label: 'Confirm password', type: 'password', required: true, minLength: 8 },
-    ],
-    validate: (values, creating) => {
-      if (creating && values.password.length < 8) return 'Password must contain at least 8 characters.'
-      if (values.password !== values.confirmPassword) return 'Password confirmation does not match.'
-      if (!creating && values.password && values.password.length < 8) return 'Password must contain at least 8 characters.'
-      return null
-    },
-    statuses: ['Active', 'Inactive']
-  }} />
-}
-
 export function TeamPage() {
-  return <DataListPage config={{ resource: 'team', singular: 'Team member', title: 'Team Management', subtitle: 'Organize roles, permissions, assignments, and available employee seats.', deactivate: true, columns: [{ key: 'name', label: 'Member' }, { key: 'email', label: 'Email' }, { key: 'role', label: 'Role' }, { key: 'department', label: 'Team / department' }, { key: 'managedCustomers', label: 'Assigned customers' }, { key: 'status', label: 'Access' }], fields: [{ name: 'name', label: 'Team member', required: true }, { name: 'email', label: 'Email address', type: 'email', required: true }, { name: 'role', label: 'Role', type: 'select', options: ['Manager', 'Employee', 'Technician'] }, { name: 'department', label: 'Team / department' }, { name: 'managedCustomers', label: 'Assigned customers' }, { name: 'permissions', label: 'Permissions / notes', type: 'textarea' }, { name: 'status', label: 'Account status', type: 'select', options: ['Active', 'Inactive'] }, { name: 'password', label: 'Password', type: 'password', required: true, minLength: 8 }, { name: 'confirmPassword', label: 'Confirm password', type: 'password', required: true, minLength: 8 }], validate: (values, creating) => creating && values.password.length < 8 ? 'Password must contain at least 8 characters.' : values.password !== values.confirmPassword ? 'Password confirmation does not match.' : null, statuses: ['Active', 'Inactive'] }} />
+  return <DataListPage config={{ resource: 'team', singular: 'Employee', title: 'Team Management', subtitle: 'Manage employee accounts, roles, access, and available seats.', deactivate: true, columns: [{ key: 'name', label: 'Employee' }, { key: 'email', label: 'Email' }, { key: 'role', label: 'Role' }, { key: 'jobTitle', label: 'Job title' }, { key: 'department', label: 'Department' }, { key: 'status', label: 'Access' }], fields: [{ name: 'name', label: 'Full name', required: true }, { name: 'email', label: 'Email address', type: 'email', required: true }, { name: 'role', label: 'Job role', type: 'select', options: ['Manager', 'Employee', 'Technician'] }, { name: 'jobTitle', label: 'Job title' }, { name: 'mobile', label: 'Mobile number', type: 'tel' }, { name: 'department', label: 'Department' }, { name: 'managedCustomers', label: 'Assigned customers' }, { name: 'permissions', label: 'Permissions / notes', type: 'textarea' }, { name: 'status', label: 'Account status', type: 'select', options: ['Active', 'Inactive'] }, { name: 'password', label: 'Password (required for new employee)', type: 'password', required: true, minLength: 8 }, { name: 'confirmPassword', label: 'Confirm password', type: 'password', required: true, minLength: 8 }], validate: (values, creating) => creating && values.password.length < 8 ? 'Password must contain at least 8 characters.' : values.password !== values.confirmPassword ? 'Password confirmation does not match.' : !creating && values.password && values.password.length < 8 ? 'Password must contain at least 8 characters.' : null, statuses: ['Active', 'Inactive'] }} />
 }
 
 export function EmployeeActivityPage() {

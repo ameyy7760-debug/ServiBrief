@@ -78,11 +78,12 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.role").value("EMPLOYEE"))
                 .andExpect(jsonPath("$.fullName").value("Runtime Employee"))
                 .andReturn();
-        var session = login.getRequest().getSession(false);
+        org.junit.jupiter.api.Assertions.assertTrue(login.getResponse().getCookies().length > 0);
+        var session = login.getResponse().getCookies()[0];
         org.junit.jupiter.api.Assertions.assertNotNull(session);
 
         String customer = mvc.perform(post("/api/v1/customers")
-                        .session((org.springframework.mock.web.MockHttpSession) session)
+                        .cookie(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Employee Customer\",\"email\":\"employee-customer@example.com\"}"))
                 .andExpect(status().isCreated())
@@ -91,17 +92,17 @@ class ApiIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         long customerId = mapper.readTree(customer).get("id").asLong();
         mvc.perform(put("/api/v1/customers/" + customerId)
-                        .session((org.springframework.mock.web.MockHttpSession) session)
+                        .cookie(session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"notes\":\"Updated by employee\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedBy").value(email));
-        mvc.perform(get("/api/v1/dashboard").session((org.springframework.mock.web.MockHttpSession) session))
+        mvc.perform(get("/api/v1/dashboard").cookie(session))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-        mvc.perform(get("/api/v1/settings").session((org.springframework.mock.web.MockHttpSession) session))
+        mvc.perform(get("/api/v1/settings").cookie(session))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/activity/summary").session((org.springframework.mock.web.MockHttpSession) session))
+        mvc.perform(get("/api/v1/activity/summary").cookie(session))
                 .andExpect(status().isForbidden());
 
         mvc.perform(get("/api/v1/activity/summary")
@@ -129,7 +130,7 @@ class ApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + email + "\",\"password\":\"employee-pass-2\"}"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/customers").session((org.springframework.mock.web.MockHttpSession) session))
+        mvc.perform(get("/api/v1/customers").cookie(session))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -198,9 +199,10 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.email").value("admin@servibrief.com"))
                 .andExpect(jsonPath("$.business.name").value("ServiBrief Demo Services"))
                 .andReturn();
-        var session = login.getRequest().getSession(false);
+        org.junit.jupiter.api.Assertions.assertTrue(login.getResponse().getCookies().length > 0);
+        var session = login.getResponse().getCookies()[0];
         org.junit.jupiter.api.Assertions.assertNotNull(session);
-        mvc.perform(get("/api/v1/auth/me").session((org.springframework.mock.web.MockHttpSession) session))
+        mvc.perform(get("/api/v1/auth/me").cookie(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("OWNER"));
     }

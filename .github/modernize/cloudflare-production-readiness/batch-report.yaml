@@ -1,0 +1,148 @@
+batch_id: cloudflare-production-readiness
+generated_at: "2026-12-01T01:53:17+05:30"
+result: completed_with_external_blockers
+source_plan: .github/modernize/cloudflare-production-readiness/plan.md
+source_tasks: .github/modernize/cloudflare-production-readiness/.metadata/tasks.json
+upstream_artifacts_consumed:
+  - path: .github/modernize/cloudflare-production-readiness/plan.md
+    use: approved Path A architecture, production contracts, rollback and safety constraints
+  - path: .github/modernize/cloudflare-production-readiness/.metadata/tasks.json
+    use: task requirements, dependencies, and verification gates
+  - path: .github/modernize/rearchitecture/artifacts/project-profile.yaml
+    use: two-module topology and 6541 LOC scope
+evidence_mapping:
+  - upstream: plan.md#Database and Data Safety
+    output: backend/src/main/resources/db/migration/{h2,mssql}/V1__baseline_schema.sql; Flyway and JPA validation; passing H2 tests
+  - upstream: plan.md#Session Strategy
+    output: Spring Session JDBC dependencies/schema/config; persisted-session integration test
+  - upstream: plan.md#Scheduler Redesign
+    output: SchedulerLeaseService and scheduler_locks migration; re-entrant ownership test
+  - upstream: plan.md#URL, CORS, Cookie, OAuth, and Reset Contract
+    output: mssql profile, SessionCookieConfig, SecurityConfig, production templates and CORS/cookie test
+  - upstream: plan.md#Target Architecture Deliverables
+    output: Dockerfile, compose.prod.yml, Pages assets, GHCR/Pages workflows and runbook
+  - upstream: tasks.json#008-integrationTest
+    output: 38 Maven and 6 Playwright passing tests plus syntax/config audits
+required_endpoints:
+  - method: GET
+    path: /actuator/health/readiness
+    status: implemented
+  - method: POST
+    path: /api/v1/auth/login
+    status: implemented
+  - method: POST
+    path: /api/v1/auth/logout
+    status: implemented
+  - method: POST
+    path: /api/v1/auth/forgot-password
+    status: implemented
+  - method: POST
+    path: /api/v1/auth/reset-password
+    status: implemented
+endpoint_probes:
+  - method: POST
+    path: /api/v1/auth/login
+    result: PASS
+    evidence: browser and MockMvc credentialed-session flows
+  - method: GET
+    path: /actuator/health/readiness
+    result: PASS
+    evidence: Playwright backend startup readiness URL
+tests:
+  - command: mvn -B -f backend/pom.xml test
+    exit_code: 0
+    passed: 38
+    failed: 0
+    skipped: 0
+  - command: npm ci
+    cwd: frontend
+    exit_code: 0
+    passed: n/a
+    failed: 0
+    skipped: 0
+  - command: npm run lint
+    cwd: frontend
+    exit_code: 0
+    passed: n/a
+    failed: 0
+    skipped: 0
+    warnings: 4
+  - command: npm run build
+    cwd: frontend
+    exit_code: 0
+    passed: n/a
+    failed: 0
+    skipped: 0
+  - command: npm test
+    cwd: frontend
+    exit_code: 0
+    passed: 6
+    failed: 0
+    skipped: 0
+  - command: H2 RunScript with MSSQLServer mode
+    exit_code: 0
+    passed: 1
+    failed: 0
+    skipped: 0
+  - command: YAML/JSON parse validation
+    exit_code: 0
+    passed: 5
+    failed: 0
+    skipped: 0
+docker:
+  attempted_command: docker build -t servibrief-api:local .
+  exit_code: 1
+  result: unavailable
+  exact_failure: "docker: The term 'docker' is not recognized as the name of a cmdlet, function, or operable program."
+security:
+  backend_cve_findings: 0
+  frontend_production_audit_findings: 0
+  committed_secret_values: none
+warnings:
+  - severity: INFO
+    message: Frontend lint has 4 pre-existing react-refresh warnings and 0 errors.
+  - severity: INFO
+    message: Frontend build emits a Vite chunk-size warning for the 725 kB main bundle.
+  - severity: HIGH
+    message: Native MSSQL and provider/Cloudflare smoke require external resources; H2 MSSQL-mode parsing is not a substitute for a real MSSQL integration run.
+  - severity: INFO
+    message: No .github/modernize/rulebook directory was present.
+changed_files: # agent-owned implementation output; pre-existing unrelated worktree changes are preserved
+  created:
+    - Dockerfile
+    - .dockerignore
+    - compose.prod.yml
+    - .env.production.example
+    - wrangler.jsonc
+    - .github/workflows/backend-ghcr.yml
+    - .github/workflows/frontend-pages.yml
+    - frontend/.env.production.example
+    - frontend/public/_redirects
+    - frontend/public/_headers
+    - backend/src/main/java/com/servibrief/SchedulerLeaseService.java
+    - backend/src/main/java/com/servibrief/SessionCookieConfig.java
+    - backend/src/main/resources/db/migration/h2/V1__baseline_schema.sql
+    - backend/src/main/resources/db/migration/mssql/V1__baseline_schema.sql
+    - backend/src/test/java/com/servibrief/ProductionReadinessIntegrationTest.java
+    - Docs/CLOUDFLARE_PRODUCTION_RUNBOOK.md
+  modified:
+    - .env.example
+    - .gitignore
+    - README.md
+    - Docs/DEPLOYMENT.md
+    - backend/pom.xml
+    - backend/src/main/java/com/servibrief/ReminderNotificationService.java
+    - backend/src/main/java/com/servibrief/SecurityConfig.java
+    - backend/src/main/resources/application.yml
+    - backend/src/main/resources/application-mssql.yml
+    - backend/src/test/java/com/servibrief/ApiIntegrationTest.java
+    - frontend/package.json
+    - frontend/playwright.config.ts
+    - frontend/runtime-tests/workspace-runtime.spec.ts
+    - .github/modernize/cloudflare-production-readiness/.metadata/tasks.json
+  generated:
+    - .github/modernize/cloudflare-production-readiness/checkpoints/tasks-to-impl.yaml
+    - .github/modernize/cloudflare-production-readiness/batch-report.yaml
+    - .github/modernize/cloudflare-production-readiness/checkpoints/cve-report-1.json
+    - .github/modernize/rearchitecture/team/devops/log.md
+    - .github/modernize/rearchitecture/learnings/devops/cloudflare-production-shared-state.md

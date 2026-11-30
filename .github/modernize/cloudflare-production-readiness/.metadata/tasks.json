@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Executed task breakdown for the approved ServiBrief Cloudflare production-readiness implementation. No cloud deployment, credential change, image push, or production-data operation was performed.",
+  "tasks": [
+    {
+      "type": "setupBaseline",
+      "id": "001-setupBaseline",
+      "status": "completed",
+      "executionEvidence": "Preserved the existing dirty worktree, verified Maven/frontend baselines, and inventoried H2, session, scheduler, URLs, and deployment state.",
+      "description": "Freeze the current ServiBrief behavior and deployment assumptions",
+      "reason": "Create a reversible reference before any production-readiness implementation.",
+      "requirements": "Capture current frontend build, backend build, API/auth/reset flows, H2 behavior, session behavior, scheduler behavior, environment names, and repository deployment state. Record the Path A/C/B decision evidence and known MSSQL validation gaps. Do not alter production state or credentials.",
+      "snapshotFolder": ".",
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "false",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "transform",
+      "id": "002-transform-architecture-decision",
+      "status": "completed",
+      "executionEvidence": "Applied approved Path A defaults: Pages, generic always-on OCI backend, managed MSSQL, empty production DB, sibling app/api subdomains, and GHCR.",
+      "description": "Resolve the production hosting and URL architecture gate",
+      "reason": "Implementation cannot safely proceed until domain, hosting, database, data, and same-site decisions are known.",
+      "requirements": "Produce decision records and architecture deliverables for recommended Path A, experimental Path C, and non-recommended redesign Path B. Require approval of production domains, backend host, managed database, existing data source and size, and same-site strategy. Define reversible stop criteria and prohibit implementation while any gate remains unresolved.",
+      "dependencies": [],
+      "skills": [],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "false",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "transform",
+      "id": "003-transform-database-migration-controls",
+      "status": "completed",
+      "executionEvidence": "Added Flyway V1 H2/MSSQL schemas, JPA validation, clean disabled, Spring Session tables, and fresh-schema tests; native MSSQL connectivity remains external.",
+      "description": "Add controlled database schema migration and validation design",
+      "reason": "Hibernate ddl-auto update and an unvalidated MSSQL profile are production blockers.",
+      "requirements": "Plan a Flyway or Liquibase baseline, versioned migrations, and post-migration validation. Define clean-schema and existing-schema tests for H2 and MSSQL, TLS/permission checks, backup/restore evidence, and a transition away from ddl-auto update. Keep actual data assessment, copy, and cutover behind separate approval and exclude them from this task.",
+      "dependencies": ["002-transform-architecture-decision"],
+      "skills": [],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "true",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "transform",
+      "id": "004-transform-url-session-auth",
+      "status": "completed",
+      "executionEvidence": "Added JDBC sessions, production cookie/forwarded-header/CORS/OAuth/reset configuration, exact-origin test coverage, and blank templates.",
+      "description": "Define production URL, CORS, cookie, OAuth, and reset behavior",
+      "reason": "Credentialed browser sessions depend on exact domain, proxy, cookie, OAuth, and reset contracts.",
+      "requirements": "Use VITE_API_URL=https://api.<domain>/api/v1, SERVIBRIEF_FRONTEND_URL=https://app.<domain>, SERVIBRIEF_BACKEND_URL=https://api.<domain>, and exact SERVIBRIEF_ALLOWED_ORIGIN=https://app.<domain>. Set secure HTTP-only cookies and SERVIBRIEF_COOKIE_SECURE=true, confirm proxy HTTPS, define same-site versus cross-site cookie behavior and CSRF controls, preserve credentials include, register https://api.<domain>/login/oauth2/code/google, and validate https://app.<domain>/reset-password?token=.... Require a durable shared session store for multi-instance or restart-prone hosting.",
+      "dependencies": ["003-transform-database-migration-controls"],
+      "skills": [],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "true",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "transform",
+      "id": "005-transform-scheduler",
+      "status": "completed",
+      "executionEvidence": "Externalized scheduler controls and added a database lease plus persisted unique notification identity and failure timestamps.",
+      "description": "Make reminder scheduling distributed-safe and idempotent",
+      "reason": "An in-process scheduled job is unsafe across containers and sleeping/scheduled Path C workloads.",
+      "requirements": "Externalize scheduler enabled, cron, and timezone settings; preserve Asia/Kolkata intent. Define distributed locking, persisted execution identity, safe retries, and duplicate-notification prevention. For Path C, require a trusted Worker Cron or durable external trigger design; for Path A, document the single-instance or external-trigger strategy. Make failures observable without destructive cleanup.",
+      "dependencies": ["004-transform-url-session-auth"],
+      "skills": [],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "true",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "transform",
+      "id": "006-transform-deployment-artifacts-cicd",
+      "status": "completed",
+      "executionEvidence": "Added Java 21 non-root Docker packaging, production compose, Pages fallback/config, guarded GHCR/Pages workflows, health and metrics.",
+      "description": "Prepare reversible Pages, backend, container, and CI/CD artifacts",
+      "reason": "The repository has no deployment descriptors or CI workflows, while Path A and optional Path C require explicit validation gates.",
+      "requirements": "Define Pages build/output configuration, host-neutral Java runtime settings, health/readiness checks, and separate frontend/backend CI validation. Add a Dockerfile only if the approved external host requires it or Path C is selected; define Wrangler/Worker routing only for the Path C branch. Use protected secret-backed environments, image/dependency scanning, and gated deployment steps. Keep all deployment disabled until separately authorized. Include artifact/config rollback procedures and require no committed secret values.",
+      "dependencies": ["005-transform-scheduler"],
+      "skills": [],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "false",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "security",
+      "id": "007-security-cve-remediation",
+      "status": "completed",
+      "executionEvidence": "Scanned selected resolved backend runtime coordinates with no known CVEs; npm production audit reported 0 vulnerabilities; workflows use protected blank-secret contracts.",
+      "description": "Review dependencies and production configuration security",
+      "reason": "Modernized deployment files, runtime packaging, and dependencies must not introduce known vulnerabilities or secret exposure.",
+      "requirements": "Scan frontend and backend dependencies for known CVEs and identify patched versions without executing upgrades during this planning phase. Review secret handling, credentialed CORS, CSRF, cookie flags, OAuth callback restrictions, proxy trust, image/base-image posture, and CI permission boundaries. Any remediation execution requires later authorization; major-version risks must be documented.",
+      "dependencies": ["006-transform-deployment-artifacts-cicd"],
+      "skills": [
+        {
+          "name": "cve-remediation",
+          "location": "builtin"
+        }
+      ],
+      "successCriteria": {
+        "passBuild": "true",
+        "generateNewUnitTests": "false",
+        "passUnitTests": "true"
+      }
+    },
+    {
+      "type": "integrationTest",
+      "id": "008-integrationTest",
+      "status": "completed_with_external_blockers",
+      "executionEvidence": "Maven 38/38, Playwright 6/6, frontend build/lint, YAML/JSON, H2 Flyway and MSSQL-compatible SQL parsing passed; native Docker/MSSQL/provider smoke remains external because tooling/resources are unavailable.",
+      "description": "Validate migrated production behavior with smoke and integration tests",
+      "reason": "A hosting decision must be based on evidence across browser, session, database, OAuth, email, and scheduler boundaries.",
+      "requirements": "Create a pre/post test matrix for Pages loading, API connectivity, exact-origin CORS, credentialed login/logout and session restart, Google OAuth callback, password reset URL/email flow, fresh and upgrade MSSQL migrations, CRUD, health/readiness, scheduler concurrency/idempotency, Path A host behavior, and—if approved—Path C wake/cold-start/routing behavior. Use non-production secrets and disposable databases. Record pass/fail and rollback evidence; do not deploy or migrate production data.",
+      "dependencies": [
+        "001-setupBaseline",
+        "002-transform-architecture-decision",
+        "003-transform-database-migration-controls",
+        "004-transform-url-session-auth",
+        "005-transform-scheduler",
+        "006-transform-deployment-artifacts-cicd",
+        "007-security-cve-remediation"
+      ]
+    }
+  ],
+  "metadata": {
+    "planName": "cloudflare-production-readiness",
+    "projectName": "ServiBrief",
+    "language": "java",
+    "createdAt": "2026-12-01T01:14:16.674+05:30",
+    "version": "1.0",
+    "executionStatus": "implementation-complete",
+    "executedAt": "2026-12-01T01:53:17+05:30",
+    "cloudActionsPerformed": false,
+    "commitsCreated": 0
+  }
+}

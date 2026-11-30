@@ -7,6 +7,8 @@ The application API uses `/api/v1` and requires HTTP Basic authentication for bu
 | Method | Route | Purpose |
 |---|---|---|
 | POST | `/auth/login` | Validate credentials and return the signed-in user context |
+| POST | `/auth/forgot-password` | Public, rate-limited reset request; always returns `202` with generic success |
+| POST | `/auth/reset-password` | Public single-use reset; `{token,newPassword,confirmPassword}` |
 | GET | `/auth/me` | Return the current user and business |
 | GET | `/dashboard` | Tenant-scoped dashboard aggregates |
 | GET/POST | `/customers` | List or create customers |
@@ -28,6 +30,15 @@ The application API uses `/api/v1` and requires HTTP Basic authentication for bu
 | PUT/DELETE | `/team/{id}` | Update/reset an employee password or deactivate access |
 | GET | `/activity/summary?employeeEmail=` | Admin-only tenant-scoped employee action summary |
 | GET | `/subscription` | Current plan, usage, and available plans |
+
+`POST /auth/forgot-password` accepts `{ "email": "..." }`. For known, unknown, or inactive
+accounts it always returns the same `202` response. Active OWNER, ADMIN, and EMPLOYEE users
+receive a branded email containing a 15-minute, single-use URL when mail is configured.
+Only a SHA-256 token hash is persisted.
+
+`POST /auth/reset-password` returns `204` on success and a generic `400` for an invalid,
+expired, already-used, inactive-account, too-short, or mismatched reset. A successful reset
+uses BCrypt and revokes every other outstanding reset token for the user.
 
 All collection responses are tenant-scoped by the authenticated business membership. Resource mutations update actor and audit fields server-side; clients cannot select another business by supplying an identifier.
 

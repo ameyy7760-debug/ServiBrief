@@ -12,7 +12,6 @@ export function canAccessPlanFeature(plan: PlanName, feature: string) {
     case 'recurring': return plan === 'PRO' || plan === 'MAX'
     case 'service-reports': return plan !== 'FREE'
     case 'team': case 'activity': case 'company-reports': return plan === 'MAX'
-    case 'employees': return plan === 'MAX'
     default: return true
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bell, BriefcaseBusiness, Building2, ChevronDown, CircleHelp, CreditCard, FileBarChart, FileCheck2, FileText, Gauge, LogOut, Menu, PackageCheck, Plus, Repeat2, Search, Settings, Sparkles, Users, UserRoundCog, Workflow, X, type LucideIcon } from 'lucide-react'
+import { Bell, BriefcaseBusiness, Building2, ChevronDown, CircleHelp, CreditCard, FileBarChart, FileCheck2, FileText, Gauge, LogOut, Menu, PackageCheck, Plus, Repeat2, Search, Settings, Sparkles, Users, Workflow, X, type LucideIcon } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
 import { Button, IconButton } from './ui'
@@ -30,7 +30,6 @@ const primary: NavItem[] = [
   { label: 'Contact us', path: '/contact-support', icon: CircleHelp },
 ]
 const team: NavItem[] = [
-  { label: 'Employees', path: '/employees', icon: UserRoundCog, feature: 'employees' },
   { label: 'Team Management', path: '/team', icon: Workflow, feature: 'team' },
   { label: 'Employee Activity', path: '/activity', icon: PackageCheck, feature: 'activity' },
   { label: 'Company Reports', path: '/company-reports', icon: Building2, feature: 'company-reports' },

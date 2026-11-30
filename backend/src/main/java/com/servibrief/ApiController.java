@@ -29,19 +29,22 @@ public class ApiController {
     private final SecurityAuditLogger securityAudit;
     private final ReminderNotificationService reminderNotifications;
     private final EmployeeAccountService employeeAccounts;
+    private final PasswordResetService passwordResets;
     public ApiController(ResourceService service, CurrentTenant tenant, AuthService authService,
                          ObjectProvider<ClientRegistrationRepository> googleRegistrations,
                          Entitlements entitlements,
                          SecurityAuditLogger securityAudit,
                          ReminderNotificationService reminderNotifications,
                          EmployeeAccountService employeeAccounts,
-                         @Value("${servibrief.backend-url:http://localhost:8080}") String backendUrl) {
+                         PasswordResetService passwordResets,
+                         @Value("${servibrief.backend-url}") String backendUrl) {
         this.service = service; this.tenant = tenant; this.authService = authService;
         this.googleRegistrations = googleRegistrations; this.backendUrl = backendUrl;
         this.entitlements = entitlements;
         this.securityAudit = securityAudit;
         this.reminderNotifications = reminderNotifications;
         this.employeeAccounts = employeeAccounts;
+        this.passwordResets = passwordResets;
     }
 
     @PostMapping("/auth/login")
@@ -60,6 +63,18 @@ public class ApiController {
         persistSession(authentication, httpRequest, httpResponse);
         securityAudit.event("registration", "success", user.getEmail());
         return authService.principal(user);
+    }
+    @PostMapping("/auth/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, String> forgotPassword(@RequestBody ForgotPasswordRequest request,
+                                              HttpServletRequest httpRequest) {
+        passwordResets.requestReset(request.email(), httpRequest.getRemoteAddr());
+        return Map.of("message", "If an active account exists for that email, a password reset link has been sent.");
+    }
+    @PostMapping("/auth/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@RequestBody ResetPasswordRequest request) {
+        passwordResets.resetPassword(request.token(), request.newPassword(), request.confirmPassword());
     }
     @GetMapping("/auth/google/config")
     public Map<String, Object> googleConfig() {
@@ -217,4 +232,6 @@ public class ApiController {
         new HttpSessionSecurityContextRepository().saveContext(context, request, response);
     }
     private record LoginRequest(String email, String password) {}
+    private record ForgotPasswordRequest(String email) {}
+    private record ResetPasswordRequest(String token, String newPassword, String confirmPassword) {}
 }

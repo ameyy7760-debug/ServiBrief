@@ -40,6 +40,14 @@ Recommended implementation controls:
 - Use generic authentication error messages to reduce account enumeration.
 - Invalidate active sessions when a user is suspended, deactivated, or has critical permissions revoked.
 - Do not allow administrators to view employee passwords.
+- Password reset is available to every active AppUser role. Reset tokens use 32 random bytes,
+  are URL-safe, expire after 15 minutes by default, and are stored only as SHA-256 hashes.
+- Reset links are single-use. A successful reset invalidates other outstanding reset tokens,
+  while forgot-password responses remain indistinguishable for known and unknown accounts.
+- Forgot-password requests are bounded in memory and rate-limited per source address and
+  normalized email. Audit events never contain email addresses, tokens, passwords, or provider keys.
+- Password-reset mail is sent through Resend. `servibrief.com` (including the configured
+  `support@servibrief.com` sender) must be verified in the Resend account before delivery.
 
 ## 3. Authorization and tenant isolation
 

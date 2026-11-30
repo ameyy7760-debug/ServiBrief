@@ -38,7 +38,7 @@ export default function SignupPage() {
     setGoogleLoading(true); setError('')
     try {
       const config = await googleConfig()
-      if (!config.enabled) throw new Error('Google sign-in is not configured yet. Ask the administrator to add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.')
+      if (!config.enabled) throw new Error('Google sign-in is not configured yet. Ask the administrator to add the Google OAuth client credentials.')
       window.location.assign(config.authorizationUrl)
     } catch (e) {
       setError((e as Error).message)

@@ -4,7 +4,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -25,6 +28,9 @@ public class ReminderNotificationService {
     private final Entitlements entitlements;
     private final Clock clock;
     private final boolean schedulerEnabled;
+    private final SchedulerLeaseService schedulerLease;
+    private final Duration leaseDuration;
+    private final TransactionTemplate transactions;
 
     public ReminderNotificationService(ReminderRepository reminders,
                                        ReminderNotificationRepository notifications,
@@ -33,7 +39,10 @@ public class ReminderNotificationService {
                                        CurrentTenant tenant,
                                        Entitlements entitlements,
                                        Clock clock,
-                                       @Value("${servibrief.notifications.scheduler.enabled:true}") boolean schedulerEnabled) {
+                                       SchedulerLeaseService schedulerLease,
+                                       PlatformTransactionManager transactionManager,
+                                       @Value("${servibrief.notifications.scheduler.enabled:true}") boolean schedulerEnabled,
+                                       @Value("${servibrief.notifications.scheduler.lease-duration:PT10M}") Duration leaseDuration) {
         this.reminders = reminders;
         this.notifications = notifications;
         this.customers = customers;
@@ -42,12 +51,19 @@ public class ReminderNotificationService {
         this.entitlements = entitlements;
         this.clock = clock;
         this.schedulerEnabled = schedulerEnabled;
+        this.schedulerLease = schedulerLease;
+        this.leaseDuration = leaseDuration;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @Scheduled(cron = "${servibrief.notifications.scheduler.cron:0 0 9 * * *}",
             zone = "${servibrief.notifications.scheduler.timezone:Asia/Kolkata}")
     public void scheduledRun() {
-        if (schedulerEnabled) generateNotifications();
+        if (schedulerEnabled) {
+            schedulerLease.executeIfAcquired(
+                    "reminder-notifications", leaseDuration,
+                    () -> transactions.executeWithoutResult(status -> generateNotifications()));
+        }
     }
 
     @Transactional
