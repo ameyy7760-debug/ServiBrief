@@ -8,7 +8,8 @@ RUN mvn -B -f backend/pom.xml -DskipTests package && \
 FROM eclipse-temurin:21-jre-alpine
 ENV JAVA_OPTS="" \
     PORT=8080
-RUN addgroup -S servibrief && adduser -S servibrief -G servibrief
+RUN apk upgrade --no-cache && \
+    addgroup -S servibrief && adduser -S servibrief -G servibrief
 COPY --from=build --chown=servibrief:servibrief /tmp/servibrief-api.jar /opt/servibrief/app.jar
 USER servibrief:servibrief
 WORKDIR /opt/servibrief
