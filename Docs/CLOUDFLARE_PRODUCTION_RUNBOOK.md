@@ -95,7 +95,10 @@ Vite build settings:
 - Output: `frontend/dist` from the repository root, or `dist` from `frontend`.
 - Build variable: `VITE_API_URL=https://api.<domain>/api/v1`
 
-`frontend/public/_redirects` supplies the history-API fallback for React Router.
+`wrangler.jsonc` configures Cloudflare static assets with
+`not_found_handling: "single-page-application"` for the React Router fallback.
+Do not add a catch-all `_redirects` rule; Wrangler treats it as an infinite
+redirect when uploading Worker assets.
 `frontend/public/_headers` supplies basic production browser headers. The
 `wrangler.jsonc` file records direct-upload output configuration; it performs no
 deployment by itself.
