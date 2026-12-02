@@ -1,0 +1,40 @@
+batch: cloudflare-production-readiness
+generated_at: "2026-12-01T01:53:17+05:30"
+source_plan: .github/modernize/cloudflare-production-readiness/plan.md
+source_tasks: .github/modernize/cloudflare-production-readiness/.metadata/tasks.json
+tasks:
+  - id: 001-setupBaseline
+    status: completed
+    evidence: Maven, Playwright, repository, and deployment baseline captured.
+  - id: 002-transform-architecture-decision
+    status: completed
+    evidence: Approved Path A defaults applied without provisioning resources.
+  - id: 003-transform-database-migration-controls
+    status: completed
+    evidence: H2 and MSSQL V1 Flyway migrations; Hibernate validation; H2 integration coverage.
+  - id: 004-transform-url-session-auth
+    status: completed
+    evidence: JDBC sessions, cookie/CORS/proxy/OAuth/reset contracts, production env template.
+  - id: 005-transform-scheduler
+    status: completed
+    evidence: Scheduler lease service, persisted lock state, idempotent notification uniqueness, test.
+  - id: 006-transform-deployment-artifacts-cicd
+    status: completed
+    evidence: Docker/compose, Pages SPA assets, guarded GHCR/Pages Actions, health/metrics.
+  - id: 007-security-cve-remediation
+    status: completed
+    evidence: Backend CVE scan and npm production audit clean; no committed secret values.
+  - id: 008-integrationTest
+    status: completed_with_external_blockers
+    evidence: 38 Maven tests and 6 Playwright tests pass; Docker/native MSSQL external.
+external_blockers:
+  - Native Docker build unavailable because docker is not installed.
+  - Native managed MSSQL migration/backup/restore requires the approved external database and credentials.
+  - Cloudflare Pages/GHCR/DNS/OAuth/Resend registration requires owner setup and protected secrets.
+test_summary:
+  maven_passed: 38
+  maven_failed: 0
+  playwright_passed: 6
+  playwright_failed: 0
+  frontend_lint_errors: 0
+  frontend_lint_warnings: 4

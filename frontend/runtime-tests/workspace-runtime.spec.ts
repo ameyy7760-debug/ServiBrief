@@ -1,0 +1,85 @@
+import { expect, test } from '@playwright/test'
+import { apiJson, login, register, unique } from './runtime-helpers'
+
+test('dashboard, customer re-service persistence, catalogue, reminders, settings and plan UI', async ({ page, request }) => {
+  const identity = await register(request, 'workspace')
+  await login(page, identity.email, identity.password)
+
+  const letterheadName = unique('Runtime Letterhead')
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByLabel('Business name')).not.toHaveValue('')
+  await page.getByLabel('Business name').fill(letterheadName)
+  await page.getByLabel('Owner / provider name').fill('Runtime Provider')
+  await page.getByLabel('Business email').fill(`${unique('letterhead')}@example.com`)
+  await page.getByLabel('Business mobile').fill('+91 99000 55055')
+  await page.getByLabel('Website').fill('https://runtime.example.test')
+  await page.getByLabel('Tax registration number').fill('RV-TAX-2026')
+  await page.getByLabel('Business address').fill('101 Runtime Avenue\nValidation City')
+  const savedSettings = page.waitForResponse(response =>
+    response.url().includes('/api/v1/settings') && response.request().method() === 'PUT')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  expect((await savedSettings).ok()).toBeTruthy()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+  for (const path of ['/quotations/new', '/invoices/new']) {
+    await page.goto(path)
+    const letterhead = page.getByTestId('document-letterhead')
+    await expect(letterhead).toContainText(letterheadName)
+    await expect(letterhead).toContainText('Runtime Provider')
+    await expect(letterhead).toContainText('runtime.example.test')
+    await expect(letterhead).toContainText('RV-TAX-2026')
+    await expect(letterhead).toContainText('101 Runtime Avenue')
+    await expect(letterhead).toBeVisible()
+    await page.emulateMedia({ media: 'print' })
+    await expect(letterhead).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
+  }
+
+  await page.getByRole('link', { name: 'Customers', exact: true }).click()
+  await expect(page.getByPlaceholder('Search customers...')).toHaveCount(0)
+  await expect(page.getByText('⌘ K', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add customer' }).click()
+  const customer = unique('UI customer')
+  await page.getByLabel('Customer name').fill(customer)
+  await page.getByLabel('Email address').fill(`${unique('customer')}@example.com`)
+  await page.getByLabel('Mobile number').fill('+919900002222')
+  await page.getByLabel('Re-service date').fill('2027-12-15')
+  await page.getByLabel('Internal notes').fill('Runtime customer persistence')
+  await page.getByRole('button', { name: 'Save customer' }).click()
+  await expect(page.getByText(customer)).toBeVisible()
+  await page.getByRole('button', { name: customer }).click()
+  await expect(page.getByText('Re-service: Dec 15, 2027')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Service Catalogue' }).click()
+  await page.getByRole('button', { name: 'Add service' }).click()
+  const service = unique('UI service')
+  await page.getByLabel('Service name').fill(service)
+  await page.getByLabel('Category').fill('Runtime')
+  await page.getByLabel('Default price').fill('125.50')
+  await page.getByRole('button', { name: 'Save service' }).click()
+  await expect(page.getByText(service)).toBeVisible()
+
+  await page.getByRole('link', { name: 'Re-service Reminders' }).click()
+  await expect(page.getByText(`Re-service ${customer}`)).toBeVisible()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: 'Document defaults' }).click()
+  await expect(page.getByLabel('Quotation prefix')).toBeVisible()
+  await expect(page.getByText(/quotation email setting/i)).toHaveCount(0)
+  await expect(page.getByText(/brand logo|branding/i)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).last().click()
+  await expect(page.getByText('Send due reminders for re-service follow-ups')).toBeVisible()
+  await page.goto('/subscription')
+  await expect(page.getByText('Current plan: FREE')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Recurring Services', exact: true })).toHaveCount(0)
+
+  const { json: customers } = await apiJson(request, '/customers')
+  const createdCustomer = customers.find((item: { name: string }) => item.name === customer)
+  const { json: services } = await apiJson(request, '/catalogue')
+  const createdService = services.find((item: { name: string }) => item.name === service)
+  if (createdCustomer) {
+    await request.delete(`http://localhost:8081/api/v1/customers/${createdCustomer.id}`)
+  }
+  if (createdService) {
+    await request.delete(`http://localhost:8081/api/v1/catalogue/${createdService.id}`)
+  }
+})

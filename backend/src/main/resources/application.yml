@@ -1,0 +1,79 @@
+spring:
+  application:
+    name: servibrief-api
+  datasource:
+    url: jdbc:h2:file:./data/servibrief;DB_CLOSE_DELAY=-1;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/h2
+    baseline-on-migrate: true
+    baseline-version: 0
+  session:
+    store-type: jdbc
+    timeout: ${SERVIBRIEF_SESSION_TIMEOUT:PT8H}
+    jdbc:
+      initialize-schema: never
+      cleanup-cron: 0 */15 * * * *
+  h2:
+    console:
+      enabled: false
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  shutdown: graceful
+  servlet:
+    session:
+      timeout: ${SERVIBRIEF_SESSION_TIMEOUT:PT8H}
+      cookie:
+        name: ${SERVIBRIEF_SESSION_COOKIE_NAME:SERVIBRIEFSESSION}
+        http-only: true
+        same-site: ${SERVIBRIEF_COOKIE_SAME_SITE:lax}
+        secure: ${SERVIBRIEF_COOKIE_SECURE:false}
+        domain: ${SERVIBRIEF_COOKIE_DOMAIN:}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+logging:
+  structured:
+    format:
+      console: ecs
+servibrief:
+  backend-url: ${SERVIBRIEF_BACKEND_URL:http://localhost:${SERVER_PORT:8080}}
+  cors:
+    allowed-origin: ${SERVIBRIEF_ALLOWED_ORIGIN:http://localhost:5173}
+  frontend-url: ${SERVIBRIEF_FRONTEND_URL:http://localhost:5173}
+  password-reset:
+    token-ttl: ${SERVIBRIEF_RESET_TOKEN_TTL:PT15M}
+  resend:
+    api-key: ${RESEND_API_KEY:${resend_api_key:}}
+    from-email: ${SERVIBRIEF_SUPPORT_EMAIL:${RESEND_FROM_EMAIL:ServiBrief Support <support@servibrief.com>}}
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:${GOOGLE_OAUTH_CLIENT_ID:}}
+    client-secret: ${GOOGLE_CLIENT_SECRET:${GOOGLE_OAUTH_CLIENT_SECRET:}}
+  demo:
+    enabled: ${SERVIBRIEF_DEMO_ENABLED:false}
+    email: ${SERVIBRIEF_DEMO_EMAIL:}
+    password: ${SERVIBRIEF_DEMO_PASSWORD:}
+  notifications:
+    scheduler:
+      enabled: ${SERVIBRIEF_SCHEDULER_ENABLED:true}
+      cron: ${SERVIBRIEF_SCHEDULER_CRON:0 0 9 * * *}
+      timezone: ${SERVIBRIEF_SCHEDULER_TIMEZONE:Asia/Kolkata}
+      lease-duration: ${SERVIBRIEF_SCHEDULER_LEASE:PT10M}

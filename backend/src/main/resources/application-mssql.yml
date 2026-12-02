@@ -1,0 +1,32 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.SQLServerDialect
+        use_nationalized_character_data: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/mssql
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    clean-disabled: true
+  h2:
+    console:
+      enabled: false
+server:
+  servlet:
+    session:
+      cookie:
+        secure: ${SERVIBRIEF_COOKIE_SECURE:true}
+servibrief:
+  backend-url: ${SERVIBRIEF_BACKEND_URL}
+  frontend-url: ${SERVIBRIEF_FRONTEND_URL}
+  cors:
+    allowed-origin: ${SERVIBRIEF_ALLOWED_ORIGIN}

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://developers.cloudflare.com/schemas/wrangler.json",
+  "name": "servibrief-web",
+  "pages_build_output_dir": "frontend/dist",
+  "compatibility_date": "2026-12-01"
+}
